@@ -131,7 +131,13 @@ $('convCopy').addEventListener('click', async () => {
   const text = state.last.converter?.summary;
   if (!text) { showMsg('convMsg', L('errNeedCalc')); return; }
   try {
-    await navigator.clipboard.writeText(text);
+    // Inside the Android app, copy through the native bridge (clipboard API
+    // is not guaranteed in a WebView); on the web use navigator.clipboard.
+    if (window.AndroidBridge?.copyText) {
+      if (!window.AndroidBridge.copyText(text)) throw new Error('copy failed');
+    } else {
+      await navigator.clipboard.writeText(text);
+    }
     showMsg('convMsg', L('copied'), true);
   } catch {
     const ta = document.createElement('textarea');
@@ -473,7 +479,16 @@ async function refreshHistory() {
 }
 $('histExport').addEventListener('click', async () => {
   const items = await db.getHistory();
-  const blob = new Blob([JSON.stringify(items, null, 2)], { type: 'application/json' });
+  const json = JSON.stringify(items, null, 2);
+  // Inside the Android app, blob downloads do not work in a WebView, so
+  // save through the native bridge (writes to the Downloads folder).
+  if (window.AndroidBridge?.saveTextFile) {
+    const ok = window.AndroidBridge.saveTextFile(
+      'calcul-crypto-history.json', 'application/json', json);
+    showMsg('histMsg', L(ok ? 'exportOk' : 'importFail'), ok);
+    return;
+  }
+  const blob = new Blob([json], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url; a.download = 'calcul-crypto-history.json'; a.click();
@@ -537,7 +552,11 @@ $('themeBtn').addEventListener('click', async () => {
     banner.textContent = L('dbFallback');
     banner.hidden = false;
   }
-  if ('serviceWorker' in navigator) {
+  // Service worker only on the real web: inside the Android app the assets
+  // are already bundled offline, and a SW cache could serve stale files
+  // after an app update.
+  if ('serviceWorker' in navigator && !window.AndroidBridge
+      && location.hostname !== 'appassets.androidplatform.net') {
     navigator.serviceWorker.register('sw.js').catch(() => {});
   }
 })();
