@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" role="img" aria-label="Calcul-crypto preview illustration">
+  <rect width="960" height="540" fill="#0c1713"/>
+  <rect x="40" y="40" width="880" height="460" rx="24" fill="#14231d" stroke="#e3bc3f" stroke-width="3"/>
+  <circle cx="860" cy="120" r="42" fill="none" stroke="#e3bc3f" stroke-width="8"/>
+  <text x="860" y="142" font-family="Arial" font-size="56" font-weight="bold" fill="#ffffff" text-anchor="middle">₿</text>
+  <text x="790" y="125" font-family="Arial" font-size="44" font-weight="bold" fill="#ffffff" text-anchor="end">Calcul-crypto</text>
+  <text x="790" y="165" font-family="Arial" font-size="22" fill="#a7b8af" text-anchor="end">حاسبة العملات الرقمية — Aperçu / Preview</text>
+  <g font-family="Arial" font-size="24" fill="#eef3f0">
+    <rect x="90" y="210" width="360" height="64" rx="14" fill="#0b6e4f"/>
+    <text x="430" y="251" text-anchor="end">المحوّل · Convertisseur</text>
+    <rect x="510" y="210" width="360" height="64" rx="14" fill="#1d3329"/>
+    <text x="850" y="251" text-anchor="end">الربح والخسارة · Profit/Perte</text>
+    <rect x="90" y="300" width="360" height="64" rx="14" fill="#1d3329"/>
+    <text x="430" y="341" text-anchor="end">DCA · Staking</text>
+    <rect x="510" y="300" width="360" height="64" rx="14" fill="#1d3329"/>
+    <text x="850" y="341" text-anchor="end">حجم الصفقة · Position</text>
+    <rect x="90" y="390" width="360" height="64" rx="14" fill="#1d3329"/>
+    <text x="430" y="431" text-anchor="end">المحفظة · Portefeuille</text>
+    <rect x="510" y="390" width="360" height="64" rx="14" fill="#1d3329"/>
+    <text x="850" y="431" text-anchor="end">السجل · Historique</text>
+  </g>
+</svg>
