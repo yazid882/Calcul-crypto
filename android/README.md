@@ -16,11 +16,12 @@
 - شبكة أمان ضد الانهيار: أي خطأ غير متوقع يُسجَّل في `crash.log` داخل
   التطبيق ويُعرض عند الإقلاع الموالي مع زر نسخ، وفشل بدء التشغيل يعرض
   شاشة خطأ أصلية بدل الخروج الصامت.
-- الإنترنت يُستعمل فقط لجلب الأسعار المباشرة الاختيارية من CoinGecko.
+- الإنترنت يُستعمل لجلب الأسعار المباشرة الاختيارية من CoinGecko ولإعلانات
+  AdMob (انظر قسم الإعلانات أسفل). الحاسبات والمحفظة والسجل تعمل دون اتصال.
 - استيراد JSON يعمل عبر منتقي ملفات Android، والتصدير يحفظ الملف في
   مجلد **Downloads**، والنسخ يستعمل حافظة النظام — عبر جسر
   `AndroidBridge` الصغير في `MainActivity.kt`.
-- الحزمة: `com.yazid882.calculcrypto`، الإصدار 1.1.0 (versionCode 3)،
+- الحزمة: `com.yazid882.calculcrypto`، الإصدار 1.2.0 (versionCode 4)،
   minSdk 26 (Android 8+)، target/compile SDK 36.
 
 ## البناء
@@ -39,10 +40,17 @@
 
 ```bash
 python3 android/scripts/build-manual.py
-# الناتج: android/build/outputs/Calcul-crypto-1.1.0.apk
+# الناتج: android/build/outputs/Calcul-crypto-1.2.0.apk (إعلانات حقيقية)
+ADS_TEST=1 python3 android/scripts/build-manual.py
+# الناتج: android/build/outputs/Calcul-crypto-1.2.0-TEST-ads.apk (إعلانات تجريبية)
 ```
 
-يستعمل aapt2 + مترجم Kotlin + d8 + zipalign + apksigner من SDK المحلي.
+يحلّ رسم تبعيات Google Mobile Ads من Google Maven/Maven Central، ويدمج
+manifests المكتبات بأداة manifest-merger من Google، ثم aapt2 + مترجم
+Kotlin 2.3.21 + d8 (multidex) + zipalign + apksigner من SDK المحلي.
+(Gradle daemon لا يعمل في بيئة البناء الحالية — فشل تواصل client/daemon —
+لذلك هذا المسار اليدوي هو المستعمل فعلياً؛ بناء Gradle في Android Studio
+يبقى الطريقة العادية.)
 
 ## التوقيع
 
@@ -81,3 +89,24 @@ android/
   السر إلى المستودع أبداً.
 - نصوص المتجر وسياسة الخصوصية وأجوبة التصريحات وقائمة الخطوات
   مجهزة في حزمة الإطلاق (play-store) لدى صاحب المشروع.
+
+## الإعلانات (AdMob) — منذ 1.2.0
+
+- بانر تكيّفي (adaptive anchored banner) مثبت أسفل الشاشة تحت WebView،
+  فوق شريط التنقل. الحاوية مخفية حتى يتحمّل إعلان فعلياً، فلا فراغ أبيض
+  عند غياب الاتصال أو عدم توفر إعلان، مع إعادة محاولة بتراجع تدريجي.
+  فشل الإعلانات لا يعطّل الحاسبات أبداً (try/catch حول التهيئة).
+- SDK: `com.google.android.gms:play-services-ads:25.5.0`.
+- App ID: `ca-app-pub-6835721467710498~8009382648`
+- وحدة البانر: `ca-app-pub-6835721467710498/6236301828`
+- المعرفات الافتراضية في المصدر هي الحقيقية. نسخة الاختبار بمعرفات Google
+  التجريبية (App ID `ca-app-pub-3940256099942544~3347511713`، بانر
+  `ca-app-pub-3940256099942544/6300978111`):
+  - يدوياً: `ADS_TEST=1 python3 android/scripts/build-manual.py`
+  - Gradle: `./gradlew assembleDebug -PadsTest=true`
+- ⚠️ **لا تنقر أبداً على إعلانات النسخة الحقيقية** ولا تطلب من الآخرين ذلك:
+  النقرات غير الصالحة قد تؤدي لتعليق حساب AdMob. للتحقق من ظهور البانر
+  استعمل نسخة TEST فقط.
+- الإعلانات الحقيقية قد تحتاج ساعة أو أكثر لبدء الظهور بعد إنشاء الوحدة،
+  وقد تتطلب موافقة AdMob على التطبيق/ربطه بمتجر Play.
+- لا توجد وحدة Interstitial (لم تُنشأ)؛ البانر فقط.
