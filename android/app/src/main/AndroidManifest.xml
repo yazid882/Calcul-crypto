@@ -1,9 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Only for optional live CoinGecko prices; the app works offline. -->
+    <!-- AdMob banner ads + optional live CoinGecko prices. The calculators,
+         portfolio and history work fully offline. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Required by Google Play / AdMob for advertising ID access. -->
+    <uses-permission android:name="com.google.android.gms.permission.AD_ID" />
 
     <application
         android:allowBackup="true"
@@ -13,6 +16,12 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.CalculCrypto"
         android:usesCleartextTraffic="false">
+
+        <!-- AdMob App ID (real ID by default; Google sample ID in the
+             -PadsTest=true build). Value comes from build.gradle.kts. -->
+        <meta-data
+            android:name="com.google.android.gms.ads.APPLICATION_ID"
+            android:value="${admobAppId}" />
 
         <activity
             android:name=".MainActivity"
