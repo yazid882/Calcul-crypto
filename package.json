@@ -1,0 +1,1 @@
+{"description":"Calcul-crypto — Arabic/French crypto calculator PWA: converter, profit/loss, DCA, staking, position size, local portfolio and history.","engines":{"node":">=20"},"license":"MIT","name":"calcul-crypto","private":true,"scripts":{"start":"npx --yes serve .","test":"node --test"},"type":"module","version":"1.0.0"}
