@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Calcul-crypto — حاسبة العملات الرقمية</title>
+<meta name="description" content="Calcul-crypto: crypto converter, profit/loss, DCA, staking, position size, local portfolio and history. Arabic RTL + French.">
+<meta name="theme-color" content="#0b3d2e">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <img src="icons/icon.svg" alt="" width="40" height="40">
+    <div>
+      <h1 data-i18n="appTitle">Calcul-crypto</h1>
+      <p data-i18n="tagline"></p>
+    </div>
+  </div>
+  <div class="controls">
+    <label><span data-i18n="currency"></span>
+      <select id="currencySelect">
+        <option value="MAD">MAD (درهم)</option>
+        <option value="USD">USD ($)</option>
+        <option value="EUR">EUR (€)</option>
+      </select>
+    </label>
+    <label><span data-i18n="language"></span>
+      <select id="langSelect">
+        <option value="ar">العربية</option>
+        <option value="fr">Français</option>
+      </select>
+    </label>
+    <button id="themeBtn" type="button" aria-label="theme">☀️ / 🌙</button>
+  </div>
+</header>
+
+<p id="dbBanner" class="banner" hidden></p>
+
+<nav class="tabs" role="tablist">
+  <button type="button" class="tab active" data-tab="converter" data-i18n="tabConverter"></button>
+  <button type="button" class="tab" data-tab="profit" data-i18n="tabProfit"></button>
+  <button type="button" class="tab" data-tab="average" data-i18n="tabAverage"></button>
+  <button type="button" class="tab" data-tab="dca" data-i18n="tabDca"></button>
+  <button type="button" class="tab" data-tab="staking" data-i18n="tabStaking"></button>
+  <button type="button" class="tab" data-tab="percent" data-i18n="tabPercent"></button>
+  <button type="button" class="tab" data-tab="position" data-i18n="tabPosition"></button>
+  <button type="button" class="tab" data-tab="portfolio" data-i18n="tabPortfolio"></button>
+  <button type="button" class="tab" data-tab="history" data-i18n="tabHistory"></button>
+</nav>
+
+<main>
+<!-- 1. Converter -->
+<section id="panel-converter" class="panel active">
+  <div class="grid">
+    <label><span data-i18n="coin"></span>
+      <select id="convCoin">
+        <option>BTC</option><option>ETH</option><option>BNB</option><option>SOL</option>
+        <option>XRP</option><option>DOGE</option><option>ADA</option>
+      </select>
+    </label>
+    <label><span data-i18n="amount"></span><input id="convAmount" type="number" min="0" step="any" value="0.1"></label>
+    <label><span data-i18n="pricePerCoin"></span><input id="convPrice" type="number" min="0" step="any" placeholder="100000"></label>
+    <label><span data-i18n="fxRate"></span><input id="convFx" type="number" min="0" step="any" value="10"></label>
+  </div>
+  <p id="convDirection" class="hint"></p>
+  <div class="actions">
+    <button id="convCalc" type="button" class="primary" data-i18n="calculate"></button>
+    <button id="convSwap" type="button" data-i18n="swap"></button>
+    <button id="convLive" type="button" data-i18n="fetchLive"></button>
+    <button id="convCopy" type="button" data-i18n="copyResult"></button>
+    <button id="convSave" type="button" data-i18n="saveToHistory"></button>
+  </div>
+  <p id="convMsg" class="msg" role="status"></p>
+  <div id="convResult" class="result"></div>
+</section>
+
+<!-- 2. Profit / Loss -->
+<section id="panel-profit" class="panel">
+  <div class="grid">
+    <label><span data-i18n="buyPrice"></span><input id="plBuy" type="number" min="0" step="any"></label>
+    <label><span data-i18n="sellPrice"></span><input id="plSell" type="number" min="0" step="any"></label>
+    <label><span data-i18n="quantityCoins"></span><input id="plQty" type="number" min="0" step="any"></label>
+    <label><span data-i18n="investedAmount"></span><input id="plInvested" type="number" min="0" step="any"></label>
+    <label><span data-i18n="buyFeePct"></span><input id="plBuyFee" type="number" min="0" step="any" value="0.1"></label>
+    <label><span data-i18n="sellFeePct"></span><input id="plSellFee" type="number" min="0" step="any" value="0.1"></label>
+  </div>
+  <div class="actions">
+    <button id="plCalc" type="button" class="primary" data-i18n="calculate"></button>
+    <button id="plSave" type="button" data-i18n="saveToHistory"></button>
+  </div>
+  <p id="plMsg" class="msg" role="status"></p>
+  <div id="plResult" class="result"></div>
+</section>
+
+<!-- 3. Average buy -->
+<section id="panel-average" class="panel">
+  <p class="hint" data-i18n="avgIntro"></p>
+  <div id="avgRows"></div>
+  <div class="grid">
+    <label><span data-i18n="currentPrice"></span><input id="avgCurrent" type="number" min="0" step="any"></label>
+  </div>
+  <div class="actions">
+    <button id="avgAdd" type="button" data-i18n="addRow"></button>
+    <button id="avgCalc" type="button" class="primary" data-i18n="calculate"></button>
+    <button id="avgSave" type="button" data-i18n="saveToHistory"></button>
+  </div>
+  <p id="avgMsg" class="msg" role="status"></p>
+  <div id="avgResult" class="result"></div>
+</section>
+
+<!-- 4. DCA plan -->
+<section id="panel-dca" class="panel">
+  <p class="hint" data-i18n="dcaIntro"></p>
+  <div class="grid">
+    <label><span data-i18n="periodicAmount"></span><input id="dcaAmount" type="number" min="0" step="any" value="500"></label>
+    <label><span data-i18n="frequency"></span>
+      <select id="dcaFreq">
+        <option value="52" data-i18n="weekly"></option>
+        <option value="12" selected data-i18n="monthly"></option>
+        <option value="4" data-i18n="quarterly"></option>
+        <option value="1" data-i18n="yearly"></option>
+      </select>
+    </label>
+    <label><span data-i18n="periods"></span><input id="dcaPeriods" type="number" min="1" step="1" value="24"></label>
+    <label><span data-i18n="annualGrowth"></span><input id="dcaGrowth" type="number" step="any" value="10"></label>
+  </div>
+  <div class="actions">
+    <button id="dcaCalc" type="button" class="primary" data-i18n="calculate"></button>
+    <button id="dcaSave" type="button" data-i18n="saveToHistory"></button>
+  </div>
+  <p id="dcaMsg" class="msg" role="status"></p>
+  <div id="dcaResult" class="result"></div>
+</section>
+
+<!-- 5. Staking -->
+<section id="panel-staking" class="panel">
+  <div class="grid">
+    <label><span data-i18n="principal"></span><input id="stPrincipal" type="number" min="0" step="any" value="1000"></label>
+    <label><span data-i18n="apy"></span><input id="stApy" type="number" min="0" step="any" value="8"></label>
+    <label><span data-i18n="durationMonths"></span><input id="stMonths" type="number" min="0" step="any" value="12"></label>
+    <label><span data-i18n="compounding"></span>
+      <select id="stCompounds">
+        <option value="365" data-i18n="daily"></option>
+        <option value="52" data-i18n="weekly"></option>
+        <option value="12" selected data-i18n="monthly"></option>
+        <option value="4" data-i18n="quarterly"></option>
+        <option value="1" data-i18n="yearly"></option>
+      </select>
+    </label>
+  </div>
+  <div class="actions">
+    <button id="stCalc" type="button" class="primary" data-i18n="calculate"></button>
+    <button id="stSave" type="button" data-i18n="saveToHistory"></button>
+  </div>
+  <p id="stMsg" class="msg" role="status"></p>
+  <div id="stResult" class="result"></div>
+</section>
+
+<!-- 6. Percentage -->
+<section id="panel-percent" class="panel">
+  <div class="grid">
+    <label><span data-i18n="startPrice"></span><input id="pcStart" type="number" min="0" step="any"></label>
+    <label><span data-i18n="endPrice"></span><input id="pcEnd" type="number" min="0" step="any"></label>
+    <label><span data-i18n="targetPct"></span><input id="pcTarget" type="number" step="any" value="50"></label>
+  </div>
+  <div class="actions">
+    <button id="pcCalc" type="button" class="primary" data-i18n="calculate"></button>
+    <button id="pcSave" type="button" data-i18n="saveToHistory"></button>
+  </div>
+  <p id="pcMsg" class="msg" role="status"></p>
+  <div id="pcResult" class="result"></div>
+</section>
+
+<!-- 7. Position size -->
+<section id="panel-position" class="panel">
+  <div class="grid">
+    <label><span data-i18n="capital"></span><input id="psCapital" type="number" min="0" step="any" value="10000"></label>
+    <label><span data-i18n="riskPct"></span><input id="psRisk" type="number" min="0" step="any" value="1"></label>
+    <label><span data-i18n="entryPrice"></span><input id="psEntry" type="number" min="0" step="any"></label>
+    <label><span data-i18n="stopLoss"></span><input id="psStop" type="number" min="0" step="any"></label>
+    <label><span data-i18n="leverage"></span><input id="psLeverage" type="number" min="1" step="any" value="1"></label>
+    <label><span data-i18n="rMultiple"></span><input id="psR" type="number" min="0" step="any" value="2"></label>
+  </div>
+  <div class="actions">
+    <button id="psCalc" type="button" class="primary" data-i18n="calculate"></button>
+    <button id="psSave" type="button" data-i18n="saveToHistory"></button>
+  </div>
+  <p id="psMsg" class="msg" role="status"></p>
+  <div id="psResult" class="result"></div>
+</section>
+
+<!-- 8. Portfolio -->
+<section id="panel-portfolio" class="panel">
+  <p class="hint" data-i18n="portfolioIntro"></p>
+  <div class="grid">
+    <label><span data-i18n="symbol"></span><input id="pfSymbol" type="text" maxlength="12" placeholder="BTC"></label>
+    <label><span data-i18n="quantityCoins"></span><input id="pfQty" type="number" min="0" step="any"></label>
+    <label><span data-i18n="buyPrice"></span><input id="pfBuy" type="number" min="0" step="any"></label>
+    <label><span data-i18n="currentPrice"></span><input id="pfCurrent" type="number" min="0" step="any"></label>
+  </div>
+  <div class="actions">
+    <button id="pfAdd" type="button" class="primary" data-i18n="addHolding"></button>
+    <button id="pfCancel" type="button" data-i18n="cancelEdit" hidden></button>
+  </div>
+  <div class="grid">
+    <label><span data-i18n="search"></span><input id="pfSearch" type="search"></label>
+    <label><span data-i18n="sortBy"></span>
+      <select id="pfSort">
+        <option value="value" data-i18n="sortValue"></option>
+        <option value="name" data-i18n="sortName"></option>
+        <option value="pl" data-i18n="sortPl"></option>
+      </select>
+    </label>
+  </div>
+  <p id="pfMsg" class="msg" role="status"></p>
+  <div id="pfTotals" class="result"></div>
+  <div id="pfList"></div>
+</section>
+
+<!-- 9. History -->
+<section id="panel-history" class="panel">
+  <p class="hint" data-i18n="historyIntro"></p>
+  <div class="actions">
+    <button id="histExport" type="button" data-i18n="exportJson"></button>
+    <label class="fileBtn"><span data-i18n="importJson"></span>
+      <input id="histImport" type="file" accept="application/json,.json" hidden>
+    </label>
+    <button id="histClear" type="button" class="danger" data-i18n="clearAll"></button>
+  </div>
+  <p id="histMsg" class="msg" role="status"></p>
+  <div id="histList"></div>
+</section>
+</main>
+
+<footer>
+  <p data-i18n="disclaimer"></p>
+  <p data-i18n="footer"></p>
+</footer>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
