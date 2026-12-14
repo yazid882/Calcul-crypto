@@ -1,23 +1,24 @@
 #!/usr/bin/env python3
 """Build a Google Play .aab for Calcul-crypto without Gradle.
 
-Run build-manual.py first (it produces the dex + verifies the APK), then:
+Run build-manual.py first (real-ads build; it resolves the AdMob
+dependency graph, merges manifests/resources and produces the dex), then:
 
     python3 android/scripts/build-aab.py
 
-By default the bundle is signed with the debug keystore (for validation
-only — Play rejects debug-signed uploads). For the real Play upload, sign
-with Farok's own upload key via environment variables (never commit the
-keystore or passwords):
+By default the bundle is signed with the debug keystore (validation
+only — Play rejects debug-signed uploads). For the real Play upload,
+sign with Farok's own upload key via environment variables (never
+commit the keystore or passwords):
 
     UPLOAD_KEYSTORE=/path/to/upload-keystore.jks \
     UPLOAD_KEY_ALIAS=upload \
     UPLOAD_STORE_PASS='...' UPLOAD_KEY_PASS='...' \
     python3 android/scripts/build-aab.py
 
-Requires bundletool (https://github.com/google/bundletool/releases):
-set BUNDLETOOL_JAR or place it at ~/workspace/.toolchains/bundletool/.
-Output: android/build/outputs/Calcul-crypto-1.1.0.aab
+Requires bundletool: set BUNDLETOOL_JAR or place it at
+~/workspace/.toolchains/bundletool/.
+Output: android/build/outputs/Calcul-crypto-1.2.0.aab
 """
 import os
 import shutil
@@ -27,11 +28,10 @@ from pathlib import Path
 
 HOME = Path.home()
 ANDROID_DIR = Path(__file__).resolve().parent.parent
-APP_DIR = ANDROID_DIR / "app"
 BUILD = ANDROID_DIR / "build" / "aab"
 MANUAL = ANDROID_DIR / "build" / "manual"
-OUT_AAB = ANDROID_DIR / "build" / "outputs" / "Calcul-crypto-1.1.0.aab"
-VERSION_CODE, VERSION_NAME = "3", "1.1.0"
+OUT_AAB = ANDROID_DIR / "build" / "outputs" / "Calcul-crypto-1.2.0.aab"
+VERSION_CODE, VERSION_NAME = "4", "1.2.0"
 MIN_SDK, TARGET_SDK = "26", "36"
 
 TC = HOME / "workspace/.toolchains"
@@ -48,13 +48,11 @@ def find_bundletool():
     jars = sorted((TC / "bundletool").glob("bundletool-all-*.jar"))
     if jars:
         return jars[-1]
-    raise SystemExit(
-        "bundletool jar not found: download from "
-        "https://github.com/google/bundletool/releases and set BUNDLETOOL_JAR")
+    raise SystemExit("bundletool jar not found: set BUNDLETOOL_JAR")
 
 
 def run(cmd):
-    print("[build-aab] $", " ".join(str(c) for c in cmd)[:300], flush=True)
+    print("[build-aab] $", " ".join(str(c) for c in cmd)[:320], flush=True)
     env = dict(os.environ, JAVA_HOME=str(JDK))
     env["PATH"] = f"{JDK}/bin:" + env.get("PATH", "")
     r = subprocess.run([str(c) for c in cmd], env=env)
@@ -63,29 +61,30 @@ def run(cmd):
 
 
 def main():
-    dex = MANUAL / "dex/classes.dex"
-    if not dex.exists():
-        raise SystemExit("dex missing: run scripts/build-manual.py first")
+    dex_files = sorted((MANUAL / "dex").glob("classes*.dex"))
+    merged_manifest = MANUAL / "merged-AndroidManifest.xml"
+    flats_file = MANUAL / "res-flats.txt"
+    merged_assets = MANUAL / "assets-merged"
+    if not dex_files or not merged_manifest.exists() or not flats_file.exists():
+        raise SystemExit("manual build outputs missing: run "
+                         "scripts/build-manual.py (real ads) first")
+    if os.environ.get("ADS_TEST") == "1":
+        raise SystemExit("refusing to bundle the TEST-ads build")
     bundletool = find_bundletool()
     if BUILD.exists():
         shutil.rmtree(BUILD)
     BUILD.mkdir(parents=True)
+    flats = [Path(l) for l in flats_file.read_text().splitlines() if l.strip()]
 
-    # 1. Link resources/manifest/assets in protobuf format (AAB requirement).
-    flat = BUILD / "res.zip"
-    run([AAPT2, "compile", "--dir", APP_DIR / "src/main/res", "-o", flat])
-    manifest_copy = BUILD / "AndroidManifest.xml"
-    manifest_copy.write_text(
-        (APP_DIR / "src/main/AndroidManifest.xml").read_text().replace(
-            "<manifest ", '<manifest package="com.yazid882.calculcrypto" ', 1))
+    # Link resources/merged manifest/assets in protobuf format (AAB).
     proto_apk = BUILD / "proto.apk"
     run([AAPT2, "link", "-o", proto_apk, "-I", ANDROID_JAR,
-         "--manifest", manifest_copy, "-A", APP_DIR / "src/main/assets",
+         "--manifest", merged_manifest, "-A", merged_assets,
          "--min-sdk-version", MIN_SDK, "--target-sdk-version", TARGET_SDK,
          "--version-code", VERSION_CODE, "--version-name", VERSION_NAME,
-         "--auto-add-overlay", "--proto-format", flat])
+         "--auto-add-overlay", "--proto-format"] + flats)
 
-    # 2. Assemble base module zip in bundletool layout.
+    # Assemble base module zip in bundletool layout.
     base_zip = BUILD / "base.zip"
     with zipfile.ZipFile(proto_apk) as src, \
             zipfile.ZipFile(base_zip, "w", zipfile.ZIP_DEFLATED) as dst:
@@ -95,9 +94,14 @@ def main():
                 dst.writestr("manifest/AndroidManifest.xml", data)
             elif name == "resources.pb" or name.startswith(("res/", "assets/")):
                 dst.writestr(name, data)
-        dst.write(dex, "dex/classes.dex")
+        for dex in dex_files:
+            dst.write(dex, f"dex/{dex.name}")
+        native_root = MANUAL / "native"
+        if native_root.exists():
+            for so in sorted(native_root.rglob("*.so")):
+                dst.write(so, "lib/" + str(so.relative_to(native_root)))
 
-    # 3. Build + sign the bundle.
+    # Build + sign the bundle.
     ks = os.environ.get("UPLOAD_KEYSTORE")
     if ks:
         signing = [f"--ks={ks}",
@@ -114,8 +118,6 @@ def main():
     OUT_AAB.parent.mkdir(parents=True, exist_ok=True)
     if OUT_AAB.exists():
         OUT_AAB.unlink()
-    # build-bundle produces an unsigned bundle; sign it with jarsigner
-    # (Play requires the upload-key signature on the .aab itself).
     run([JDK / "bin/java", "-jar", bundletool, "build-bundle",
          f"--modules={base_zip}", f"--output={OUT_AAB}"])
     ks_path = ks or str(TC / "debug.keystore")
@@ -127,7 +129,7 @@ def main():
          "-sigalg", "SHA256withRSA", "-digestalg", "SHA-256",
          OUT_AAB, alias])
 
-    # 4. Validate by generating device APKs from the bundle.
+    # Validate by generating device APKs from the bundle.
     apks = BUILD / "device.apks"
     run([JDK / "bin/java", "-jar", bundletool, "build-apks",
          f"--bundle={OUT_AAB}", f"--output={apks}", "--mode=universal"] + signing)
