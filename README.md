@@ -61,11 +61,19 @@ calcul-crypto/
 ├── icons/icon.svg
 ├── docs/preview.svg           # رسم معاينة للـ README
 ├── tests/calc.test.mjs        # اختبارات node:test
+├── android/                   # تطبيق Android (APK) — انظر android/README.md
 ├── .github/workflows/         # test.yml + pages.yml
 ├── package.json
 ├── LICENSE                    # MIT
 └── .gitignore
 ```
+
+## تطبيق Android
+
+توجد نسخة Android حقيقية قابلة للتثبيت في مجلد [`android/`](android/README.md):
+نفس الواجهة والحاسبات مضمّنة داخل التطبيق وتعمل دون اتصال، مع استيراد/تصدير
+JSON ونسخ النتائج عبر Android. الإصدار الحالي 1.1.0 (targetSdk 36). تعليمات البناء والتوقيع والتحضير للنشر على Google Play في
+[`android/README.md`](android/README.md).
 
 ## تنبيه / Avertissement
 

@@ -11,3 +11,14 @@ coverage/
 .vscode/
 .idea/
 *.zip
+
+# Android
+android/build/
+android/app/build/
+android/.gradle/
+android/local.properties
+*.apk
+*.aab
+*.keystore
+*.jks
+__pycache__/
