@@ -31,7 +31,14 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.FrameLayout
 import android.widget.Toast
+import com.google.android.gms.ads.AdListener
+import com.google.android.gms.ads.AdRequest
+import com.google.android.gms.ads.AdSize
+import com.google.android.gms.ads.AdView
+import com.google.android.gms.ads.LoadAdError
+import com.google.android.gms.ads.MobileAds
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -51,11 +58,18 @@ import java.util.Locale
  * identically to the PWA. Internet is used only for optional live CoinGecko
  * prices.
  *
- * Deliberately NO AndroidX dependencies: v1.0.0 used androidx.webkit's
- * WebViewAssetLoader, whose Builder references androidx.core.util.Pair,
- * which was missing from the manually-built APK and crashed the app on
- * launch (NoClassDefFoundError). Serving assets ourselves is ~40 lines and
- * removes that whole failure class.
+ * No AndroidX WebViewAssetLoader: v1.0.0 used it, its Builder references
+ * androidx.core.util.Pair, which was missing from the manually-built APK
+ * and crashed the app on launch (NoClassDefFoundError). Serving assets
+ * ourselves is ~40 lines and removes that whole failure class.
+ *
+ * Since v1.2.0 an AdMob adaptive banner is pinned below the WebView.
+ * Ads must never break the calculators: setup is wrapped in try/catch,
+ * the banner container stays hidden until an ad actually loads, and a
+ * failed load retries with backoff instead of leaving a blank gap.
+ * Banner unit ID comes from BuildConfig (real ID by default, Google
+ * sample ID in the -PadsTest=true build). NEVER click ads in the real
+ * build — invalid clicks can suspend the AdMob account.
  *
  * A crash safety net records any uncaught exception to filesDir/crash.log;
  * the next launch shows it with copy/dismiss instead of a silent exit, and
@@ -64,6 +78,10 @@ import java.util.Locale
 class MainActivity : Activity() {
 
     private lateinit var webView: WebView
+    private var adView: AdView? = null
+    private var adContainer: FrameLayout? = null
+    private var adRetryCount = 0
+    private val adHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private var fileChooserCallback: ValueCallback<Array<Uri>>? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -84,9 +102,8 @@ class MainActivity : Activity() {
         window.navigationBarColor = Color.parseColor("#0b3d2e")
 
         webView = WebView(this)
-        webView.layoutParams = ViewGroup.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.MATCH_PARENT
+        webView.layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
         )
         webView.setBackgroundColor(Color.parseColor("#0b3d2e"))
 
@@ -200,15 +217,37 @@ class MainActivity : Activity() {
 
         webView.addJavascriptInterface(AndroidBridge(), "AndroidBridge")
 
-        // Edge-to-edge is enforced for targetSdk 35+ (Android 15+): the
-        // WebView would otherwise draw under the status/navigation bars
-        // and statusBarColor is ignored. Pad the WebView by the system-bar
-        // insets (dependency-free) so web content stays fully visible;
-        // the brand-green background shows behind the bars.
+        // Root column: WebView (flexible) above the AdMob banner container.
+        // The container starts GONE and only appears when an ad loads, so
+        // offline / no-fill never leaves a blank gap under the calculators.
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor("#0b3d2e"))
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+        root.addView(webView)
+        adContainer = FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            visibility = android.view.View.GONE
+        }
+        root.addView(adContainer)
+
+        // Edge-to-edge is enforced for targetSdk 35+ (Android 15+): content
+        // would otherwise draw under the status/navigation bars. Pad the
+        // ROOT by the system-bar insets (dependency-free) so the WebView
+        // stays below the status bar and the banner sits above the
+        // navigation bar; brand-green shows behind the bars. RTL-safe:
+        // left/right insets are physical, matching the bars.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             window.setDecorFitsSystemWindows(false)
         }
-        webView.setOnApplyWindowInsetsListener { view, insets ->
+        root.setOnApplyWindowInsetsListener { view, insets ->
             val bars = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 insets.getInsets(WindowInsets.Type.systemBars())
             } else {
@@ -222,13 +261,67 @@ class MainActivity : Activity() {
             insets
         }
 
-        setContentView(webView)
-        webView.requestApplyInsets()
+        setContentView(root)
+        root.requestApplyInsets()
+        setupBannerAd()
 
         if (savedInstanceState != null) {
             webView.restoreState(savedInstanceState)
         } else {
             webView.loadUrl("https://$APP_ASSETS_DOMAIN/assets/index.html")
+        }
+    }
+
+    /**
+     * AdMob adaptive anchored banner pinned below the WebView.
+     * Failure-proof by design: any exception here is swallowed (logged to
+     * the crash file only if it is a real startup error elsewhere) so the
+     * calculators always work, with or without ads / network.
+     */
+    private fun setupBannerAd() {
+        try {
+            MobileAds.initialize(this) { /* init status ignored */ }
+            val container = adContainer ?: return
+            val ad = AdView(this)
+            ad.adUnitId = BuildConfig.ADMOB_BANNER_ID
+            val widthDp = (resources.displayMetrics.widthPixels /
+                resources.displayMetrics.density).toInt()
+            ad.setAdSize(
+                AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(
+                    this, widthDp
+                )
+            )
+            ad.layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            ad.adListener = object : AdListener() {
+                override fun onAdLoaded() {
+                    adRetryCount = 0
+                    container.visibility = android.view.View.VISIBLE
+                }
+
+                override fun onAdFailedToLoad(error: LoadAdError) {
+                    // No fill / offline / new unit not yet serving: hide the
+                    // container (no blank gap) and retry with backoff,
+                    // capped at 5 minutes between attempts.
+                    container.visibility = android.view.View.GONE
+                    adRetryCount++
+                    val delayMs = minOf(30_000L * adRetryCount, 300_000L)
+                    adHandler.postDelayed({
+                        try {
+                            ad.loadAd(AdRequest.Builder().build())
+                        } catch (ignored: Exception) {
+                        }
+                    }, delayMs)
+                }
+            }
+            container.addView(ad)
+            adView = ad
+            ad.loadAd(AdRequest.Builder().build())
+        } catch (t: Throwable) {
+            // Ads are optional; never crash the app because of them.
+            adContainer?.visibility = android.view.View.GONE
         }
     }
 
@@ -324,7 +417,7 @@ class MainActivity : Activity() {
         t.printStackTrace(PrintWriter(sw))
         val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
         crashLogFile().writeText(
-            "Calcul-crypto 1.0.1 crash at $stamp\n" +
+            "Calcul-crypto 1.2.0 crash at $stamp\n" +
                 "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}), " +
                 "${Build.MANUFACTURER} ${Build.MODEL}\n\n$sw",
             Charsets.UTF_8
@@ -450,7 +543,20 @@ class MainActivity : Activity() {
         if (::webView.isInitialized) webView.saveState(outState)
     }
 
+    override fun onPause() {
+        try { adView?.pause() } catch (ignored: Exception) { }
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        try { adView?.resume() } catch (ignored: Exception) { }
+    }
+
     override fun onDestroy() {
+        adHandler.removeCallbacksAndMessages(null)
+        try { adView?.destroy() } catch (ignored: Exception) { }
+        adView = null
         if (::webView.isInitialized) {
             webView.removeJavascriptInterface("AndroidBridge")
             webView.destroy()
