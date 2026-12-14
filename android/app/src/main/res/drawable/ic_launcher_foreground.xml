@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Calculator mark: gold ring + calculator body on transparent background.
+     Drawn for the 108dp adaptive-icon canvas (safe zone ~66dp). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:pathData="M54,14 a40,40 0 1,0 0.1,0"
+        android:strokeWidth="4"
+        android:strokeColor="#E3BC3F"
+        android:fillColor="#00000000" />
+    <!-- calculator body -->
+    <path
+        android:pathData="M40,32 h28 a4,4 0 0,1 4,4 v36 a4,4 0 0,1 -4,4 h-28 a4,4 0 0,1 -4,-4 v-36 a4,4 0 0,1 4,-4 z"
+        android:fillColor="#FFFFFF" />
+    <!-- display -->
+    <path
+        android:pathData="M41,38 h26 v9 h-26 z"
+        android:fillColor="#0B6E4F" />
+    <!-- keys -->
+    <path android:pathData="M41,52 h6 v6 h-6 z" android:fillColor="#0B3D2E" />
+    <path android:pathData="M51,52 h6 v6 h-6 z" android:fillColor="#0B3D2E" />
+    <path android:pathData="M61,52 h6 v6 h-6 z" android:fillColor="#E3BC3F" />
+    <path android:pathData="M41,62 h6 v6 h-6 z" android:fillColor="#0B3D2E" />
+    <path android:pathData="M51,62 h6 v6 h-6 z" android:fillColor="#0B3D2E" />
+    <path android:pathData="M61,62 h6 v6 h-6 z" android:fillColor="#E3BC3F" />
+</vector>
