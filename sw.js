@@ -1,8 +1,8 @@
 // Calcul-crypto service worker — offline cache of the app shell.
-const CACHE = 'calcul-crypto-v1';
+const CACHE = 'calcul-crypto-v2';
 const ASSETS = [
   './', './index.html', './css/style.css',
-  './js/app.js', './js/calc.js', './js/db.js', './js/i18n.js',
+  './js/app.js', './js/calc.js', './js/db.js', './js/i18n.js', './js/platform.js', './js/api.js',
   './manifest.webmanifest', './icons/icon.svg',
 ];
 self.addEventListener('install', (event) => {
@@ -18,7 +18,7 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   // Live prices must never come from cache.
-  if (new URL(event.request.url).hostname === 'api.coingecko.com') return;
+  if (['api.coingecko.com','api.alternative.me','open.er-api.com'].includes(new URL(event.request.url).hostname)) return;
   event.respondWith(
     caches.match(event.request).then((cached) => cached || fetch(event.request)),
   );
