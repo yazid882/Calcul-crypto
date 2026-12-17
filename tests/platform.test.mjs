@@ -491,7 +491,7 @@ test('formatPrice supports other currencies and rejects bad input', () => {
 
 test('formatCompact and formatPct', () => {
   assert.equal(formatCompact(1_230_000_000_000), '$1.23T');
-  assert.equal(formatCompact(456_700_000_000), '$456.7B');
+  assert.match(formatCompact(456_700_000_000), /^\$456\.70?B$/); // ICU versions differ on trailing zero
   assert.equal(formatCompact(1_500_000, null), '1.5M');
   assert.equal(formatPct(2.5), '+2.50%');
   assert.equal(formatPct(-1), '-1.00%');
