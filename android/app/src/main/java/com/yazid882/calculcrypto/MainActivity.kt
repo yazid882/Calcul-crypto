@@ -1,14 +1,20 @@
 package com.yazid882.calculcrypto
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.DownloadManager
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
@@ -568,6 +574,89 @@ class MainActivity : Activity() {
         runOnUiThread { Toast.makeText(this, message, Toast.LENGTH_LONG).show() }
     }
 
+    // ---- Price-alert notifications ---------------------------------------
+    // Framework APIs only (no AndroidX): minSdk is 26, so notification
+    // channels always exist, and POST_NOTIFICATIONS is a runtime
+    // permission only on API 33+ (below that notifications need no grant).
+
+    private fun isNotificationPermissionGranted(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return true
+        return checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+    }
+
+    /**
+     * Ask for POST_NOTIFICATIONS if it is not granted yet. The system
+     * dialog is asynchronous, so this returns the state right now:
+     * true only if permission was already granted.
+     */
+    private fun requestNotificationPermissionIfNeeded(): Boolean {
+        if (isNotificationPermissionGranted()) return true
+        runOnUiThread {
+            try {
+                requestPermissions(
+                    arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                    REQUEST_NOTIFICATIONS
+                )
+            } catch (ignored: Exception) {
+                // Permission stays ungranted; the web app can ask again.
+            }
+        }
+        return false
+    }
+
+    private fun postPriceAlertNotification(
+        title: String,
+        body: String,
+        alertId: Int
+    ): Boolean {
+        return try {
+            if (!isNotificationPermissionGranted()) {
+                // Ask now so a later alert can post; this one does not.
+                requestNotificationPermissionIfNeeded()
+                return false
+            }
+            val manager =
+                getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            // Creating an existing channel is a no-op, so this is safe
+            // on every alert and needs no separate setup step.
+            manager.createNotificationChannel(
+                NotificationChannel(
+                    PRICE_ALERTS_CHANNEL_ID,
+                    "Price alerts / تنبيهات الأسعار",
+                    NotificationManager.IMPORTANCE_DEFAULT
+                )
+            )
+            val openIntent = Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+            }
+            val pendingIntent = PendingIntent.getActivity(
+                this,
+                alertId,
+                openIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val notification = Notification.Builder(this, PRICE_ALERTS_CHANNEL_ID)
+                // Safe system drawable: the launcher icon is a vector
+                // adaptive icon, which is not valid as a small icon.
+                .setSmallIcon(android.R.drawable.stat_notify_more)
+                .setContentTitle(title)
+                .setContentText(body)
+                .setStyle(Notification.BigTextStyle().bigText(body))
+                .setContentIntent(pendingIntent)
+                .setAutoCancel(true)
+                .build()
+            // One notification id per alert: re-posting the same alert
+            // replaces it, different alerts stack separately.
+            manager.notify(alertId, notification)
+            true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
     /**
      * Bridge used by the web app only when running inside this Android shell
      * (window.AndroidBridge). External pages are opened in the browser, so
@@ -621,10 +710,38 @@ class MainActivity : Activity() {
                 false
             }
         }
+
+        /**
+         * Post a price-alert notification. Returns true only if it was
+         * posted; on Android 13+ without the notification permission it
+         * requests that permission and returns false.
+         */
+        @JavascriptInterface
+        fun notifyPriceAlert(title: String, body: String, alertId: Int): Boolean {
+            return postPriceAlertNotification(title, body, alertId)
+        }
+
+        /**
+         * Request the notification permission if needed. Returns true
+         * only if permission is already granted (the system dialog,
+         * when shown, resolves asynchronously).
+         */
+        @JavascriptInterface
+        fun requestNotificationPermission(): Boolean {
+            return requestNotificationPermissionIfNeeded()
+        }
+
+        /** True if price-alert notifications may be posted right now. */
+        @JavascriptInterface
+        fun notificationPermissionGranted(): Boolean {
+            return isNotificationPermissionGranted()
+        }
     }
 
     companion object {
         private const val APP_ASSETS_DOMAIN = "appassets.androidplatform.net"
         private const val REQUEST_FILE_CHOOSER = 1001
+        private const val REQUEST_NOTIFICATIONS = 1002
+        private const val PRICE_ALERTS_CHANNEL_ID = "price_alerts"
     }
 }
