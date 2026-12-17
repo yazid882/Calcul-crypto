@@ -1,11 +1,13 @@
 // Calcul-crypto — local database layer.
-// Primary store: IndexedDB (stores: holdings, history, settings).
+// Primary store: IndexedDB. v1 stores: holdings, history, settings.
+// v2 adds watchlist, alerts, transactions (upgrade only creates missing
+// stores, never deletes or rewrites existing user data).
 // If IndexedDB is unavailable, falls back to localStorage and reports
 // `usingFallback = true` so the UI can show a clear message.
 
 const DB_NAME = 'calcul-crypto';
-const DB_VERSION = 1;
-const STORES = ['holdings', 'history', 'settings'];
+const DB_VERSION = 2; // v2 adds watchlist/alerts/transactions; existing stores untouched
+const STORES = ['holdings', 'history', 'settings', 'watchlist', 'alerts', 'transactions'];
 const LS_PREFIX = 'calcul-crypto:';
 
 let dbPromise = null;
@@ -138,4 +140,55 @@ export async function setSetting(key, value) {
 export async function isUsingFallback() {
   await getDB();
   return usingFallback;
+}
+
+// --- v2 stores ---
+export const addWatch = (w) => addRow('watchlist', w);
+export const getWatchlist = () => getAllRows('watchlist');
+export const deleteWatch = (id) => deleteRow('watchlist', id);
+
+export const addAlert = (a) => addRow('alerts', a);
+export const updateAlert = (a) => putRow('alerts', a);
+export const getAlerts = () => getAllRows('alerts');
+export const deleteAlert = (id) => deleteRow('alerts', id);
+
+export const addTransaction = (tx) => addRow('transactions', tx);
+export const updateTransaction = (tx) => putRow('transactions', tx);
+export const getTransactions = async () => (await getAllRows('transactions'))
+  .sort((a, b) => (a.datetime || 0) - (b.datetime || 0));
+export const deleteTransaction = (id) => deleteRow('transactions', id);
+
+/** Export every store (v2 format). Legacy history-only export still imports. */
+export async function exportAll() {
+  const [holdings, history, settings, watchlist, alerts, transactions] = await Promise.all([
+    getAllRows('holdings'), getAllRows('history'), getAllRows('settings'),
+    getAllRows('watchlist'), getAllRows('alerts'), getAllRows('transactions'),
+  ]);
+  const settingsObj = {};
+  for (const row of settings) if (row && typeof row.key === 'string') settingsObj[row.key] = row.value;
+  return { app: 'calcul-crypto', version: 2, exportedAt: Date.now(),
+    holdings, history, settings: settingsObj, watchlist, alerts, transactions };
+}
+
+/** Import a validated v2 object (see platform.validateExportData). Rows are
+ *  appended with fresh ids; nothing existing is deleted. */
+export async function importAll(data) {
+  const counts = {};
+  for (const store of ['holdings', 'history', 'watchlist', 'alerts', 'transactions']) {
+    counts[store] = 0;
+    for (const row of data[store] || []) {
+      const { id, ...rest } = row;
+      await addRow(store, rest);
+      counts[store] += 1;
+    }
+  }
+  const settings = data.settings || {};
+  if (Array.isArray(settings)) {
+    for (const row of settings) {
+      if (row && typeof row.key === 'string') await setSetting(row.key, row.value);
+    }
+  } else {
+    for (const [key, value] of Object.entries(settings)) await setSetting(key, value);
+  }
+  return counts;
 }
