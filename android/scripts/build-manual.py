@@ -12,8 +12,8 @@ minSdk 26), then zipaligns and debug-signs the APK.
 
 AdMob IDs: real IDs by default. Test-ads build (Google sample IDs):
     ADS_TEST=1 python3 android/scripts/build-manual.py
-Output: android/build/outputs/Calcul-crypto-1.2.0.apk
-        android/build/outputs/Calcul-crypto-1.2.0-TEST-ads.apk (ADS_TEST=1)
+Output: android/build/outputs/Calcul-crypto-2.0.0.apk
+        android/build/outputs/Calcul-crypto-2.0.0-TEST-ads.apk (ADS_TEST=1)
 NEVER click ads in the real build (invalid clicks can suspend AdMob).
 
 Toolchain (override with env): JAVA_HOME/JDK_DIR, ANDROID_SDK_ROOT,
@@ -34,7 +34,7 @@ HOME = Path.home()
 ANDROID_DIR = Path(__file__).resolve().parent.parent
 APP_DIR = ANDROID_DIR / "app"
 BUILD = ANDROID_DIR / "build" / "manual"
-VERSION_CODE, VERSION_NAME = "4", "1.2.0"
+VERSION_CODE, VERSION_NAME = "5", "2.0.0"
 MIN_SDK, TARGET_SDK = "26", "36"
 PACKAGE = "com.yazid882.calculcrypto"
 
@@ -44,8 +44,8 @@ ADMOB_APP_ID = ("ca-app-pub-3940256099942544~3347511713" if ADS_TEST
 ADMOB_BANNER_ID = ("ca-app-pub-3940256099942544/6300978111" if ADS_TEST
                    else "ca-app-pub-6835721467710498/6236301828")
 OUT_APK = ANDROID_DIR / "build" / "outputs" / (
-    "Calcul-crypto-1.2.0-TEST-ads.apk" if ADS_TEST
-    else "Calcul-crypto-1.2.0.apk")
+    "Calcul-crypto-2.0.0-TEST-ads.apk" if ADS_TEST
+    else "Calcul-crypto-2.0.0.apk")
 
 TC = HOME / "workspace/.toolchains"
 JDK = Path(os.environ.get("JDK_DIR") or os.environ.get("JAVA_HOME") or TC / "jdk")

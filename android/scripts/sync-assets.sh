@@ -15,7 +15,7 @@ mkdir -p "$ASSETS/css" "$ASSETS/js" "$ASSETS/icons"
 cp "$ROOT_DIR/index.html" "$ASSETS/"
 cp "$ROOT_DIR/manifest.webmanifest" "$ASSETS/"
 cp "$ROOT_DIR/css/style.css" "$ASSETS/css/"
-cp "$ROOT_DIR/js/calc.js" "$ROOT_DIR/js/db.js" "$ROOT_DIR/js/i18n.js" "$ROOT_DIR/js/app.js" "$ASSETS/js/"
+cp "$ROOT_DIR/js/calc.js" "$ROOT_DIR/js/db.js" "$ROOT_DIR/js/i18n.js" "$ROOT_DIR/js/app.js" "$ROOT_DIR/js/platform.js" "$ROOT_DIR/js/api.js" "$ASSETS/js/"
 cp "$ROOT_DIR/icons/icon.svg" "$ASSETS/icons/"
 # sw.js is intentionally not bundled: inside Android the assets are already
 # offline, and the web code skips service-worker registration there.

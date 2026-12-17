@@ -18,7 +18,7 @@ commit the keystore or passwords):
 
 Requires bundletool: set BUNDLETOOL_JAR or place it at
 ~/workspace/.toolchains/bundletool/.
-Output: android/build/outputs/Calcul-crypto-1.2.0.aab
+Output: android/build/outputs/Calcul-crypto-2.0.0.aab
 """
 import os
 import shutil
@@ -30,8 +30,8 @@ HOME = Path.home()
 ANDROID_DIR = Path(__file__).resolve().parent.parent
 BUILD = ANDROID_DIR / "build" / "aab"
 MANUAL = ANDROID_DIR / "build" / "manual"
-OUT_AAB = ANDROID_DIR / "build" / "outputs" / "Calcul-crypto-1.2.0.aab"
-VERSION_CODE, VERSION_NAME = "4", "1.2.0"
+OUT_AAB = ANDROID_DIR / "build" / "outputs" / "Calcul-crypto-2.0.0.aab"
+VERSION_CODE, VERSION_NAME = "5", "2.0.0"
 MIN_SDK, TARGET_SDK = "26", "36"
 
 TC = HOME / "workspace/.toolchains"
