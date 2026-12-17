@@ -5,6 +5,12 @@ import {
 } from './calc.js';
 import * as db from './db.js';
 import { t } from './i18n.js';
+import * as api from './api.js';
+import {
+  dcaBuys, summarizeTransactions, legacyHoldingsSummary, allocation,
+  checkAlerts, chartStats, formatPrice, formatCompact, fearGreedLabelKey,
+  validateExportData, convertViaUsd, fiatUnitUsdValue,
+} from './platform.js';
 
 const $ = (id) => document.getElementById(id);
 const state = {
@@ -55,6 +61,10 @@ function applyLanguage() {
   document.querySelectorAll('[data-i18n]').forEach((el) => {
     el.textContent = L(el.dataset.i18n);
   });
+  document.querySelectorAll('[data-i18n-ph]').forEach((el) => {
+    el.placeholder = L(el.dataset.i18nPh);
+  });
+  if (typeof renderPlatform === 'function') renderPlatform();
   $('langSelect').value = state.lang;
   updateConvDirectionLabel();
   renderAvgRowLabels();
@@ -559,4 +569,738 @@ $('themeBtn').addEventListener('click', async () => {
       && location.hostname !== 'appassets.androidplatform.net') {
     navigator.serviceWorker.register('sw.js').catch(() => {});
   }
+  initPlatform();
 })();
+
+// ================= v2.0.0 platform =================
+const P = {
+  markets: [], marketsAt: 0, marketsStale: false, marketsError: null,
+  fx: null, fxAt: 0, fng: [], fngAt: 0,
+  watchlist: [], alerts: [], transactions: [],
+  detailCoin: null, detailDays: '7', chartPoints: [],
+  editingAlertId: null, editingTxId: null, autoTimer: null, searchTimer: null,
+  searchResults: null,
+};
+const locale = () => (state.lang === 'ar' ? 'ar-MA' : 'fr-FR');
+const fxRate = (cur) => (cur === 'USD' ? 1 : (P.fx?.rates?.[cur] ?? null));
+/** USD amount -> display currency using live FX (null if FX unknown). */
+function disp(usd) {
+  if (usd === null || usd === undefined || !Number.isFinite(usd)) return '—';
+  const r = fxRate(state.currency);
+  if (r === null) return formatPrice(usd, 'USD', locale());
+  return formatPrice(usd * r, state.currency, locale());
+}
+const pctHtml = (v) => (v === null || v === undefined || !Number.isFinite(v)
+  ? '—' : `<span class="${v >= 0 ? 'pos' : 'neg'}">${v >= 0 ? '+' : ''}${fmt(v, { maxFrac: 2 })}%</span>`);
+const coinById = (id) => P.markets.find((c) => c.id === id) || null;
+function priceMap() {
+  const m = {};
+  for (const c of P.markets) m[c.id] = { price: c.priceUsd, change24h: c.change24h };
+  return m;
+}
+function coinLogo(c, size = 36) {
+  if (c.image) {
+    return `<img src="${esc(c.image)}" alt="" width="${size}" height="${size}" loading="lazy"
+      onerror="this.outerHTML='<span class=coinAvatar>${esc((c.symbol || '?')[0])}</span>'">`;
+  }
+  return `<span class="coinAvatar">${esc((c.symbol || '?')[0])}</span>`;
+}
+function switchTab(name) {
+  document.querySelectorAll('.tab').forEach((x) =>
+    x.classList.toggle('active', x.dataset.tab === name));
+  document.querySelectorAll('.panel').forEach((p) =>
+    p.classList.toggle('active', p.id === `panel-${name}`));
+  window.scrollTo({ top: 0 });
+}
+
+// ---------- data loading ----------
+async function loadPlatformData({ force = false } = {}) {
+  const jobs = [
+    api.getMarkets({ force }).then((r) => {
+      P.markets = r.data; P.marketsAt = r.at; P.marketsStale = r.stale;
+      P.marketsError = r.error || null;
+    }).catch((e) => { P.marketsError = e; }),
+    api.getFx({ force }).then((r) => { P.fx = r.data; P.fxAt = r.at; }).catch(() => {}),
+    api.getFearGreed({ force }).then((r) => { P.fng = r.data; P.fngAt = r.at; }).catch(() => {}),
+  ];
+  await Promise.all(jobs);
+  await reloadLocal();
+  renderPlatform();
+  await runAlertCheck();
+}
+async function reloadLocal() {
+  [P.watchlist, P.alerts, P.transactions] = await Promise.all([
+    db.getWatchlist(), db.getAlerts(), db.getTransactions(),
+  ]);
+}
+function renderPlatform() {
+  renderMarket(); renderWatchlist(); renderAlerts(); renderTransactions();
+  renderPortfolioV2(); renderInsights(); fillCoinSelects(); renderConverter2(false);
+}
+function setupAutoRefresh() {
+  clearInterval(P.autoTimer);
+  const mins = Number($('mktAuto').value);
+  if (mins > 0) {
+    P.autoTimer = setInterval(() => loadPlatformData({ force: true }), mins * 60 * 1000);
+  }
+}
+
+// ---------- market ----------
+function marketStatusText() {
+  if (!P.markets.length) return L('noDataYet');
+  const when = new Date(P.marketsAt).toLocaleTimeString(locale());
+  let s = `${L('lastUpdate')}: ${when} · ${L('source')}: CoinGecko`;
+  if (P.marketsError?.code === 'rateLimit') s += ` · ${L('rateLimit')}`;
+  else if (P.marketsStale) s += ` · ${L('offlineData')}`;
+  return s;
+}
+function coinRowHtml(c) {
+  return `<button type="button" class="coinRow" data-coin="${esc(c.id)}">
+    ${coinLogo(c)}
+    <span class="coinMain"><b>${esc(c.name)} (${esc(c.symbol)})</b>
+      <span>#${c.rank ?? '—'} · ${L('marketCap')} ${formatCompact(c.marketCap, 'USD', locale())}</span></span>
+    <span class="coinNums"><b>${disp(c.priceUsd)}</b><span>${pctHtml(c.change24h)}</span></span>
+  </button>`;
+}
+function renderMarket() {
+  $('mktStatus').textContent = marketStatusText();
+  const q = $('mktSearch').value.trim().toLowerCase();
+  let list = P.markets;
+  if (q) {
+    list = P.markets.filter((c) =>
+      c.name.toLowerCase().includes(q) || c.symbol.toLowerCase().includes(q));
+    if (P.searchResults) {
+      const known = new Set(list.map((c) => c.id));
+      const extra = P.searchResults.filter((c) => !known.has(c.id))
+        .map((c) => ({ ...c, priceUsd: null, change24h: null, marketCap: null }));
+      list = [...list, ...extra];
+    }
+  }
+  $('mktList').innerHTML = list.length
+    ? list.map(coinRowHtml).join('')
+    : `<p class="hint">${esc(L('noDataYet'))}</p>`;
+  $('mktList').querySelectorAll('[data-coin]').forEach((el) =>
+    el.addEventListener('click', () => openCoinDetail(el.dataset.coin)));
+}
+$('mktRefresh').addEventListener('click', () => loadPlatformData({ force: true }));
+$('mktAuto').addEventListener('change', async () => {
+  setupAutoRefresh();
+  await db.setSetting('autoRefreshMin', Number($('mktAuto').value));
+});
+$('mktSearch').addEventListener('input', () => {
+  renderMarket();
+  clearTimeout(P.searchTimer);
+  const q = $('mktSearch').value.trim();
+  if (q.length < 2) { P.searchResults = null; return; }
+  P.searchTimer = setTimeout(async () => {
+    try {
+      const r = await api.getSearch(q);
+      P.searchResults = r.data;
+      renderMarket();
+    } catch { /* local filter results remain */ }
+  }, 600);
+});
+
+// ---------- coin detail + chart ----------
+async function openCoinDetail(id) {
+  const known = coinById(id);
+  P.detailCoin = known || { id, symbol: id.toUpperCase(), name: id, image: null };
+  switchTab('market');
+  $('coinDetail').hidden = false;
+  $('mktList').hidden = true;
+  renderCoinHead();
+  await loadChart();
+}
+function renderCoinHead() {
+  const c = P.detailCoin;
+  const watched = P.watchlist.some((w) => w.coinId === c.id);
+  $('coinHead').innerHTML = `<div class="coinRow">${coinLogo(c, 48)}
+    <span class="coinMain"><b>${esc(c.name)} (${esc(c.symbol)})</b>
+    <span>#${c.rank ?? '—'}</span></span>
+    <span class="coinNums"><b>${disp(c.priceUsd)}</b><span>${pctHtml(c.change24h)}</span></span></div>`;
+  $('coinWatch').textContent = watched ? L('removeFromWatchlist') : L('addToWatchlist');
+  $('coinStats').innerHTML = rowsHtml([
+    [L('price'), disp(c.priceUsd)],
+    [L('change24h'), pctHtml(c.change24h)],
+    [L('marketCap'), c.marketCap ? formatCompact(c.marketCap, 'USD', locale()) : '—'],
+    [L('volume24h'), c.volume24h ? formatCompact(c.volume24h, 'USD', locale()) : '—'],
+    [L('rank'), c.rank ?? '—'],
+  ]);
+}
+async function loadChart() {
+  $('chartReadout').textContent = L('chartLoading');
+  document.querySelectorAll('#coinRanges button').forEach((b) =>
+    b.classList.toggle('primary', b.dataset.days === String(P.detailDays)));
+  try {
+    const r = await api.getChart(P.detailCoin.id, P.detailDays);
+    P.chartPoints = r.data;
+    drawChart();
+    const s = chartStats(P.chartPoints);
+    $('coinStats').innerHTML += rowsHtml([
+      [L('periodChange'), pctHtml(s.changePct)],
+      [L('periodHigh'), disp(s.high)],
+      [L('periodLow'), disp(s.low)],
+    ]);
+    $('chartReadout').textContent = r.stale ? L('staleData') : '';
+  } catch {
+    P.chartPoints = [];
+    drawChart();
+    $('chartReadout').textContent = L('chartFail');
+  }
+}
+function drawChart(hoverIdx = -1) {
+  const canvas = $('coinChart');
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width; const H = canvas.height;
+  ctx.clearRect(0, 0, W, H);
+  const pts = P.chartPoints;
+  if (!pts || pts.length < 2) return;
+  const prices = pts.map((p) => p.price);
+  const min = Math.min(...prices); const max = Math.max(...prices);
+  const pad = (max - min) * 0.08 || max * 0.01 || 1;
+  const x = (i) => (i / (pts.length - 1)) * (W - 20) + 10;
+  const y = (v) => H - 16 - ((v - (min - pad)) / ((max + pad) - (min - pad))) * (H - 32);
+  const up = prices[prices.length - 1] >= prices[0];
+  ctx.strokeStyle = up ? '#17a673' : '#e05252';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  pts.forEach((p, i) => (i === 0 ? ctx.moveTo(x(i), y(p.price)) : ctx.lineTo(x(i), y(p.price))));
+  ctx.stroke();
+  ctx.lineTo(x(pts.length - 1), H - 8); ctx.lineTo(x(0), H - 8); ctx.closePath();
+  ctx.fillStyle = up ? 'rgba(23,166,115,.15)' : 'rgba(224,82,82,.15)';
+  ctx.fill();
+  if (hoverIdx >= 0 && pts[hoverIdx]) {
+    ctx.strokeStyle = '#c9a227'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(x(hoverIdx), 8); ctx.lineTo(x(hoverIdx), H - 8); ctx.stroke();
+    ctx.fillStyle = '#c9a227';
+    ctx.beginPath(); ctx.arc(x(hoverIdx), y(pts[hoverIdx].price), 5, 0, Math.PI * 2); ctx.fill();
+  }
+}
+function chartHover(event) {
+  const pts = P.chartPoints;
+  if (!pts || pts.length < 2) return;
+  const rect = $('coinChart').getBoundingClientRect();
+  const clientX = event.touches ? event.touches[0].clientX : event.clientX;
+  const ratio = (clientX - rect.left) / rect.width;
+  const idx = Math.max(0, Math.min(pts.length - 1, Math.round(ratio * (pts.length - 1))));
+  drawChart(idx);
+  const p = pts[idx];
+  $('chartReadout').textContent =
+    `${new Date(p.t).toLocaleString(locale())} · ${disp(p.price)}`;
+}
+$('coinChart').addEventListener('mousemove', chartHover);
+$('coinChart').addEventListener('touchmove', chartHover, { passive: true });
+$('coinBack').addEventListener('click', () => {
+  $('coinDetail').hidden = true;
+  $('mktList').hidden = false;
+});
+document.querySelectorAll('#coinRanges button').forEach((b) =>
+  b.addEventListener('click', () => { P.detailDays = b.dataset.days; loadChart(); }));
+$('coinWatch').addEventListener('click', async () => {
+  const c = P.detailCoin;
+  const existing = P.watchlist.find((w) => w.coinId === c.id);
+  if (existing) await db.deleteWatch(existing.id);
+  else await db.addWatch({ coinId: c.id, symbol: c.symbol, name: c.name, image: c.image || null, addedAt: Date.now() });
+  await reloadLocal(); renderWatchlist(); renderCoinHead();
+});
+$('coinAlert').addEventListener('click', () => {
+  switchTab('alerts');
+  fillCoinSelects();
+  $('alCoin').value = P.detailCoin.id;
+  if (P.detailCoin.priceUsd) $('alTarget').value = String(P.detailCoin.priceUsd);
+});
+$('coinAddPf').addEventListener('click', () => {
+  switchTab('portfolio');
+  fillCoinSelects();
+  $('qaCoin').value = P.detailCoin.id;
+  if (P.detailCoin.priceUsd) $('qaPrice').value = String(P.detailCoin.priceUsd);
+});
+
+// ---------- coin selects ----------
+function fillCoinSelects() {
+  const opts = P.markets.map((c) =>
+    `<option value="${esc(c.id)}">${esc(c.symbol)} — ${esc(c.name)}</option>`).join('');
+  for (const id of ['alCoin', 'txCoin', 'qaCoin', 'dcabCoin']) {
+    const el = $(id);
+    if (!el) continue;
+    const prev = el.value;
+    el.innerHTML = opts;
+    if (prev && coinById(prev)) el.value = prev;
+  }
+  // Converter units: fiat + top coins
+  const units = ['USD', 'EUR', 'MAD'].map((f) => `<option value="fiat:${f}">${f}</option>`)
+    .concat(P.markets.slice(0, 20).map((c) =>
+      `<option value="coin:${esc(c.id)}">${esc(c.symbol)}</option>`)).join('');
+  for (const [id, def] of [['cv2From', 'coin:bitcoin'], ['cv2To', 'fiat:MAD']]) {
+    const el = $(id);
+    const prev = el.value || def;
+    el.innerHTML = units;
+    el.value = [...el.options].some((o) => o.value === prev) ? prev : def;
+  }
+}
+const selectedCoin = (selectId) => coinById($(selectId).value);
+
+// ---------- watchlist ----------
+function renderWatchlist() {
+  if (!P.watchlist.length) {
+    $('watchList').innerHTML = `<p class="hint">${esc(L('emptyWatchlist'))}</p>`;
+    return;
+  }
+  $('watchList').innerHTML = P.watchlist.map((w) => {
+    const c = coinById(w.coinId) || { ...w, id: w.coinId, priceUsd: null, change24h: null, rank: null, marketCap: null };
+    return `<div class="card">${coinRowHtml(c)}
+      <div class="actions"><button type="button" class="danger" data-unwatch="${w.id}">${esc(L('removeFromWatchlist'))}</button></div></div>`;
+  }).join('');
+  $('watchList').querySelectorAll('[data-coin]').forEach((el) =>
+    el.addEventListener('click', () => openCoinDetail(el.dataset.coin)));
+  $('watchList').querySelectorAll('[data-unwatch]').forEach((btn) =>
+    btn.addEventListener('click', async () => {
+      await db.deleteWatch(Number(btn.dataset.unwatch));
+      await reloadLocal(); renderWatchlist();
+    }));
+}
+
+// ---------- alerts ----------
+function notificationsGranted() {
+  if (window.AndroidBridge?.notificationPermissionGranted) {
+    return window.AndroidBridge.notificationPermissionGranted();
+  }
+  return 'Notification' in window && Notification.permission === 'granted';
+}
+$('alNotify').addEventListener('click', async () => {
+  if (window.AndroidBridge?.requestNotificationPermission) {
+    window.AndroidBridge.requestNotificationPermission();
+    setTimeout(renderAlerts, 800);
+  } else if ('Notification' in window) {
+    await Notification.requestPermission();
+    renderAlerts();
+  }
+});
+function fireNotification(title, body, alertId) {
+  const banner = $('alertBanner');
+  banner.textContent = `${title}: ${body}`;
+  banner.hidden = false;
+  setTimeout(() => { banner.hidden = true; }, 12000);
+  try {
+    if (window.AndroidBridge?.notifyPriceAlert) {
+      window.AndroidBridge.notifyPriceAlert(title, body, alertId);
+    } else if ('Notification' in window && Notification.permission === 'granted') {
+      new Notification(title, { body });
+    }
+  } catch { /* in-app banner already shown */ }
+}
+async function runAlertCheck() {
+  if (!P.markets.length || !P.alerts.length) return;
+  const firedIds = checkAlerts(P.alerts, priceMap());
+  for (const id of firedIds) {
+    const alert = P.alerts.find((a) => a.id === id);
+    if (!alert) continue;
+    const coin = coinById(alert.coinId);
+    const price = coin ? coin.priceUsd : alert.target;
+    const body = L('alertFiredBody')
+      .replace('{symbol}', alert.symbol)
+      .replace('{price}', formatPrice(price, 'USD', locale()))
+      .replace('{target}', formatPrice(alert.target, 'USD', locale()));
+    fireNotification(L('alertFiredTitle'), body, alert.id);
+    await db.updateAlert({ ...alert, triggeredAt: Date.now(), active: false });
+  }
+  if (firedIds.length) { await reloadLocal(); renderAlerts(); }
+}
+function renderAlerts() {
+  $('alNotify').textContent = notificationsGranted() ? L('notificationsOn') : L('enableNotifications');
+  if (!P.alerts.length) {
+    $('alertList').innerHTML = `<p class="hint">${esc(L('emptyAlerts'))}</p>`;
+    return;
+  }
+  $('alertList').innerHTML = P.alerts.map((a) => {
+    const coin = coinById(a.coinId);
+    const status = a.triggeredAt ? L('alertTriggered') : (a.active ? L('alertActive') : L('alertPaused'));
+    return `<article class="card"><h3>${esc(a.symbol)} ${a.direction === 'above' ? '≥' : '≤'} ${formatPrice(a.target, 'USD', locale())}</h3>
+      <p class="hint">${esc(status)} · ${L('currentPrice')}: ${coin ? disp(coin.priceUsd) : '—'}</p>
+      <div class="actions">
+        <button type="button" data-al-edit="${a.id}">${esc(L('edit'))}</button>
+        ${a.triggeredAt
+          ? `<button type="button" data-al-reactivate="${a.id}">${esc(L('reactivate'))}</button>`
+          : `<button type="button" data-al-toggle="${a.id}">${esc(a.active ? L('pause') : L('resume'))}</button>`}
+        <button type="button" class="danger" data-al-del="${a.id}">${esc(L('delete'))}</button>
+      </div></article>`;
+  }).join('');
+  const on = (attr, fn) => $('alertList').querySelectorAll(`[${attr}]`).forEach((b) =>
+    b.addEventListener('click', () => fn(P.alerts.find((a) => a.id === Number(b.getAttribute(attr))))));
+  on('data-al-del', async (a) => {
+    if (!confirm(L('confirmDelete'))) return;
+    await db.deleteAlert(a.id); await reloadLocal(); renderAlerts();
+  });
+  on('data-al-toggle', async (a) => {
+    await db.updateAlert({ ...a, active: !a.active }); await reloadLocal(); renderAlerts();
+  });
+  on('data-al-reactivate', async (a) => {
+    await db.updateAlert({ ...a, active: true, triggeredAt: null }); await reloadLocal(); renderAlerts();
+  });
+  on('data-al-edit', (a) => {
+    P.editingAlertId = a.id;
+    fillCoinSelects();
+    $('alCoin').value = a.coinId;
+    $('alDir').value = a.direction;
+    $('alTarget').value = a.target;
+    $('alAdd').textContent = L('updateHolding');
+    $('alCancel').hidden = false;
+  });
+}
+function resetAlertForm() {
+  P.editingAlertId = null;
+  $('alTarget').value = '';
+  $('alAdd').textContent = L('addAlert');
+  $('alCancel').hidden = true;
+}
+$('alCancel').addEventListener('click', resetAlertForm);
+$('alAdd').addEventListener('click', async () => {
+  const coin = selectedCoin('alCoin');
+  const target = num('alTarget');
+  try {
+    if (!coin || target === null || !(target > 0)) throw new RangeError('alert');
+    const alert = {
+      coinId: coin.id, symbol: coin.symbol, target,
+      direction: $('alDir').value, active: true, triggeredAt: null,
+      createdAt: Date.now(),
+    };
+    if (P.editingAlertId !== null) await db.updateAlert({ ...alert, id: P.editingAlertId });
+    else await db.addAlert(alert);
+    resetAlertForm();
+    showMsg('alMsg', L('saved'), true);
+    await reloadLocal(); renderAlerts(); runAlertCheck();
+  } catch { showMsg('alMsg', L('errInvalid')); }
+});
+
+// ---------- transactions ----------
+function txSummary() {
+  try { return summarizeTransactions(P.transactions, priceMap()); }
+  catch { return null; }
+}
+function renderTransactions() {
+  const s = txSummary();
+  $('txSummary').innerHTML = s && P.transactions.length ? rowsHtml([
+    [L('realizedPl'), disp(s.realizedPl), s.realizedPl >= 0 ? 'pos' : 'neg'],
+    [L('unrealizedPl'), disp(s.unrealizedPl), s.unrealizedPl >= 0 ? 'pos' : 'neg'],
+    [L('totalValue'), disp(s.totalValue)],
+  ]) : '';
+  if (!P.transactions.length) {
+    $('txList').innerHTML = `<p class="hint">${esc(L('emptyTx'))}</p>`;
+    return;
+  }
+  $('txList').innerHTML = [...P.transactions].reverse().map((tx) => `
+    <article class="card">
+      <h3>${tx.type === 'buy' ? '🟢' : '🔴'} ${esc(tx.symbol)} — ${fmt(tx.quantity)} @ ${formatPrice(tx.priceUsd, 'USD', locale())}</h3>
+      <p class="hint">${esc(new Date(tx.datetime).toLocaleString(locale()))}
+        ${tx.feeUsd ? `· ${L('txFee')}: ${formatPrice(tx.feeUsd, 'USD', locale())}` : ''}
+        ${tx.note ? `· ${esc(tx.note)}` : ''}</p>
+      <div class="actions">
+        <button type="button" data-tx-edit="${tx.id}">${esc(L('edit'))}</button>
+        <button type="button" class="danger" data-tx-del="${tx.id}">${esc(L('delete'))}</button>
+      </div>
+    </article>`).join('');
+  $('txList').querySelectorAll('[data-tx-del]').forEach((b) =>
+    b.addEventListener('click', async () => {
+      if (!confirm(L('confirmDelete'))) return;
+      await db.deleteTransaction(Number(b.dataset.txDel));
+      await reloadLocal(); renderPlatform();
+    }));
+  $('txList').querySelectorAll('[data-tx-edit]').forEach((b) =>
+    b.addEventListener('click', () => {
+      const tx = P.transactions.find((x) => x.id === Number(b.dataset.txEdit));
+      if (!tx) return;
+      P.editingTxId = tx.id;
+      fillCoinSelects();
+      $('txCoin').value = tx.coinId;
+      $('txType').value = tx.type;
+      $('txQty').value = tx.quantity;
+      $('txPrice').value = tx.priceUsd;
+      $('txFee').value = tx.feeUsd || 0;
+      $('txNote').value = tx.note || '';
+      $('txDate').value = new Date(tx.datetime - new Date().getTimezoneOffset() * 60000)
+        .toISOString().slice(0, 16);
+      $('txAdd').textContent = L('updateHolding');
+      $('txCancel').hidden = false;
+    }));
+}
+function resetTxForm() {
+  P.editingTxId = null;
+  $('txQty').value = ''; $('txPrice').value = ''; $('txNote').value = '';
+  $('txAdd').textContent = L('addTx');
+  $('txCancel').hidden = true;
+}
+$('txCancel').addEventListener('click', resetTxForm);
+$('txAdd').addEventListener('click', async () => {
+  const coin = selectedCoin('txCoin');
+  const tx = {
+    coinId: coin?.id, symbol: coin?.symbol,
+    type: $('txType').value,
+    quantity: num('txQty'), priceUsd: num('txPrice'),
+    feeUsd: num('txFee') ?? 0,
+    datetime: $('txDate').value ? new Date($('txDate').value).getTime() : Date.now(),
+    note: $('txNote').value.trim(),
+  };
+  try {
+    if (!coin || !(tx.quantity > 0) || !(tx.priceUsd > 0) || tx.feeUsd < 0) {
+      throw new RangeError('tx');
+    }
+    // Validate against the whole ledger (oversell check) before saving.
+    const candidate = P.editingTxId !== null
+      ? P.transactions.map((x) => (x.id === P.editingTxId ? { ...tx, id: x.id } : x))
+      : [...P.transactions, { ...tx, id: Number.MAX_SAFE_INTEGER }];
+    summarizeTransactions(candidate, {});
+    if (P.editingTxId !== null) await db.updateTransaction({ ...tx, id: P.editingTxId });
+    else await db.addTransaction(tx);
+    resetTxForm();
+    showMsg('txMsg', L('saved'), true);
+    await reloadLocal(); renderPlatform();
+  } catch (e) {
+    showMsg('txMsg', /OVERSELL|sell/i.test(String(e.message)) ? L('oversell') : L('errInvalid'));
+  }
+});
+
+// ---------- portfolio v2 + insights ----------
+const ALLOC_COLORS = ['#17a673', '#c9a227', '#3b82c4', '#8e6cc8', '#e67e22', '#e05252', '#4db6ac', '#90a4ae'];
+function allocHtml(rows) {
+  const withPct = allocation(rows.filter((r) => r.value > 0));
+  if (!withPct.length) return `<p class="hint">—</p>`;
+  const bar = withPct.map((r, i) =>
+    `<div style="width:${r.pct}%;background:${ALLOC_COLORS[i % ALLOC_COLORS.length]}"></div>`).join('');
+  const legend = withPct.map((r, i) =>
+    `<span><i style="background:${ALLOC_COLORS[i % ALLOC_COLORS.length]}"></i>${esc(r.label)} ${fmt(r.pct, { maxFrac: 1 })}%</span>`).join('');
+  return `<div class="allocBar">${bar}</div><div class="allocLegend">${legend}</div>`;
+}
+function statCards(cards) {
+  return cards.map(([k, v, cls = '']) =>
+    `<div class="statCard"><div class="k">${esc(k)}</div><div class="v ${cls}">${v}</div></div>`).join('');
+}
+async function combinedPortfolio() {
+  const tx = txSummary();
+  const legacyRows = await db.getHoldings();
+  const bySymbol = {};
+  for (const c of P.markets) bySymbol[c.symbol] = c.priceUsd;
+  const legacy = legacyHoldingsSummary(legacyRows, bySymbol);
+  const totalValue = (tx?.totalValue || 0) + (legacy?.totalValue || 0);
+  const totalInvested = (tx?.totalInvested || 0) + (legacy?.totalCost ?? legacy?.totalInvested ?? 0);
+  const unrealized = totalValue - totalInvested;
+  return { tx, legacy, totalValue, totalInvested, unrealized,
+    unrealizedPct: totalInvested > 0 ? (unrealized / totalInvested) * 100 : 0 };
+}
+async function renderPortfolioV2() {
+  const { tx, totalValue, totalInvested, unrealized, unrealizedPct } = await combinedPortfolio();
+  $('pfSummary').innerHTML = statCards([
+    [L('totalValue'), disp(totalValue)],
+    [L('investedCapital'), disp(totalInvested)],
+    [L('unrealizedPl'), `${disp(unrealized)} (${fmt(unrealizedPct, { maxFrac: 2 })}%)`,
+      unrealized >= 0 ? 'pos' : 'neg'],
+    [L('realizedPl'), disp(tx?.realizedPl || 0), (tx?.realizedPl || 0) >= 0 ? 'pos' : 'neg'],
+  ]);
+  const rows = (tx?.holdings || []).filter((h) => h.quantity > 0)
+    .map((h) => ({ label: h.symbol, value: h.value || 0 }));
+  $('pfAlloc').innerHTML = allocHtml(rows);
+  const holdings = (tx?.holdings || []).filter((h) => h.quantity > 0);
+  $('pfTxHoldings').innerHTML = holdings.length ? holdings.map((h) => `
+    <article class="card"><h3>${esc(h.symbol)} — ${fmt(h.quantity)}</h3>
+    ${rowsHtml([
+      [L('avgCost'), disp(h.avgCost)],
+      [L('currentPrice'), h.currentPrice ? disp(h.currentPrice) : '—'],
+      [L('value'), h.value !== null && h.value !== undefined ? disp(h.value) : '—'],
+      [L('unrealizedPl'), h.unrealizedPl !== null && h.unrealizedPl !== undefined
+        ? `${disp(h.unrealizedPl)} (${fmt(h.unrealizedPlPct, { maxFrac: 2 })}%)` : '—',
+        (h.unrealizedPl || 0) >= 0 ? 'pos' : 'neg'],
+      [L('allocation'), `${fmt(h.allocationPct || 0, { maxFrac: 1 })}%`],
+    ])}</article>`).join('')
+    : `<p class="hint">${esc(L('emptyTx'))}</p>`;
+}
+$('qaAdd').addEventListener('click', async () => {
+  const coin = selectedCoin('qaCoin');
+  const qty = num('qaQty');
+  const price = num('qaPrice') ?? coin?.priceUsd;
+  try {
+    if (!coin || !(qty > 0) || !(price > 0)) throw new RangeError('qa');
+    await db.addTransaction({
+      coinId: coin.id, symbol: coin.symbol, type: 'buy',
+      quantity: qty, priceUsd: price, feeUsd: 0,
+      datetime: $('qaDate').value ? new Date($('qaDate').value).getTime() : Date.now(),
+      note: '',
+    });
+    $('qaQty').value = '';
+    showMsg('qaMsg', L('saved'), true);
+    await reloadLocal(); renderPlatform();
+  } catch { showMsg('qaMsg', L('errInvalid')); }
+});
+
+async function renderInsights() {
+  const { tx, totalValue, totalInvested, unrealized, unrealizedPct } = await combinedPortfolio();
+  const has = totalInvested > 0 || totalValue > 0;
+  $('insightsCards').innerHTML = has ? statCards([
+    [L('totalValue'), disp(totalValue)],
+    [L('investedCapital'), disp(totalInvested)],
+    [L('dailyPl'), disp(tx?.dailyPl || 0), (tx?.dailyPl || 0) >= 0 ? 'pos' : 'neg'],
+    [L('unrealizedPl'), `${disp(unrealized)} (${fmt(unrealizedPct, { maxFrac: 2 })}%)`,
+      unrealized >= 0 ? 'pos' : 'neg'],
+    [L('bestHolding'), tx?.best ? `${esc(tx.best.symbol)} ${fmt(tx.best.unrealizedPlPct, { maxFrac: 1 })}%` : '—', 'pos'],
+    [L('worstHolding'), tx?.worst ? `${esc(tx.worst.symbol)} ${fmt(tx.worst.unrealizedPlPct, { maxFrac: 1 })}%` : '—', 'neg'],
+  ]) : `<p class="hint">${esc(L('emptyInsights'))}</p>`;
+  $('insightsAlloc').innerHTML = allocHtml((tx?.holdings || [])
+    .filter((h) => h.quantity > 0).map((h) => ({ label: h.symbol, value: h.value || 0 })));
+  const btc = coinById('bitcoin'); const eth = coinById('ethereum');
+  $('insightsMarket').innerHTML = (btc || eth) ? [btc, eth].filter(Boolean).map(coinRowHtml).join('')
+    : `<p class="hint">${esc(L('noDataYet'))}</p>`;
+  $('insightsMarket').querySelectorAll('[data-coin]').forEach((el) =>
+    el.addEventListener('click', () => openCoinDetail(el.dataset.coin)));
+  renderFearGreed();
+}
+function renderFearGreed() {
+  const box = $('fngBox');
+  if (!P.fng.length) { box.innerHTML = `<p class="hint">${esc(L('noDataYet'))}</p>`; return; }
+  const cur = P.fng[0];
+  const label = L(fearGreedLabelKey(cur.value));
+  const hist = [...P.fng].reverse();
+  const pts = hist.map((d, i) =>
+    `${(i / Math.max(1, hist.length - 1)) * 300},${60 - (d.value / 100) * 55}`).join(' ');
+  box.innerHTML = `<div class="fngValue">${cur.value} <span style="font-size:1.1rem">${esc(label)}</span></div>
+    <div class="gauge"><div class="needle" style="left:${cur.value}%"></div></div>
+    <p class="hint">${L('fearGreedHistory')} · ${L('source')}: alternative.me ·
+      ${L('lastUpdate')}: ${new Date(cur.timestamp).toLocaleDateString(locale())}</p>
+    <svg class="spark" viewBox="0 0 300 64" width="300" height="64" role="img">
+      <polyline points="${pts}" fill="none" stroke="#c9a227" stroke-width="2"/></svg>`;
+}
+
+// ---------- converter v2 ----------
+function unitUsdValue(unit) {
+  const [kind, key] = unit.split(':');
+  if (kind === 'fiat') {
+    const rate = fxRate(key);
+    return rate === null ? null : fiatUnitUsdValue(rate);
+  }
+  const coin = coinById(key);
+  return coin ? coin.priceUsd : null;
+}
+function unitLabel(unit) {
+  const [kind, key] = unit.split(':');
+  return kind === 'fiat' ? key : (coinById(key)?.symbol || key.toUpperCase());
+}
+function renderConverter2(calculate = true) {
+  if (!calculate) return;
+  const amount = num('cv2Amount');
+  const from = $('cv2From').value; const to = $('cv2To').value;
+  try {
+    const fromUsd = unitUsdValue(from); const toUsd = unitUsdValue(to);
+    if (amount === null || amount < 0 || !fromUsd || !toUsd) throw new RangeError('cv2');
+    const result = convertViaUsd(amount, fromUsd, toUsd);
+    const rate = convertViaUsd(1, fromUsd, toUsd);
+    $('cv2Result').innerHTML = rowsHtml([
+      [L('youGet'), `${fmt(result, { maxFrac: 8 })} ${unitLabel(to)}`],
+      [L('convRate'), `1 ${unitLabel(from)} = ${fmt(rate, { maxFrac: 8 })} ${unitLabel(to)}`],
+      [L('source'), `CoinGecko + open.er-api.com · ${L('lastUpdate')}: ${
+        P.marketsAt ? new Date(P.marketsAt).toLocaleTimeString(locale()) : '—'}`],
+    ]);
+    showMsg('cv2Msg', '', true);
+  } catch {
+    showMsg('cv2Msg', P.markets.length ? L('errInvalid') : L('noDataYet'));
+  }
+}
+$('cv2Calc').addEventListener('click', () => renderConverter2(true));
+$('cv2Swap').addEventListener('click', () => {
+  const a = $('cv2From').value;
+  $('cv2From').value = $('cv2To').value;
+  $('cv2To').value = a;
+  renderConverter2(true);
+});
+
+// ---------- DCA buys calculator ----------
+function addDcabRow(price = '', qty = '', fee = '') {
+  const row = document.createElement('div');
+  row.className = 'avgRow dcabRow';
+  row.innerHTML = `
+    <label><span>${esc(L('buyPrice'))} (USD)</span>
+      <input type="number" min="0" step="any" class="dcabPrice" value="${esc(price)}"></label>
+    <label><span>${esc(L('quantityCoins'))}</span>
+      <input type="number" min="0" step="any" class="dcabQty" value="${esc(qty)}"></label>
+    <label><span>${esc(L('feeOptional'))}</span>
+      <input type="number" min="0" step="any" class="dcabFee" value="${esc(fee)}"></label>
+    <button type="button" class="dcabRemove">${esc(L('removeRow'))}</button>`;
+  row.querySelector('.dcabRemove').addEventListener('click', () => {
+    if (document.querySelectorAll('.dcabRow').length > 1) row.remove();
+  });
+  $('dcabRows').appendChild(row);
+}
+$('dcabAdd').addEventListener('click', () => addDcabRow());
+$('dcabLive').addEventListener('click', () => {
+  const coin = selectedCoin('dcabCoin');
+  if (coin) $('dcabCurrent').value = String(coin.priceUsd);
+});
+$('dcabCalc').addEventListener('click', () => {
+  try {
+    const entries = [...document.querySelectorAll('.dcabRow')].map((row) => ({
+      price: Number(row.querySelector('.dcabPrice').value),
+      quantity: Number(row.querySelector('.dcabQty').value),
+      fee: Number(row.querySelector('.dcabFee').value || 0),
+    }));
+    const r = dcaBuys(entries, num('dcabCurrent'));
+    const rows = [
+      [L('totalInvested'), disp(r.totalInvested)],
+      [L('totalCoins'), fmt(r.totalQuantity)],
+      [L('averagePrice'), disp(r.avgBuyPrice)],
+      [L('breakEven'), disp(r.breakEvenPrice)],
+    ];
+    if (r.currentValue !== null && r.currentValue !== undefined) {
+      rows.push([L('currentValue'), disp(r.currentValue)]);
+      rows.push([L('unrealizedPl'),
+        `${disp(r.unrealizedPl)} (${fmt(r.unrealizedPlPct, { maxFrac: 2 })}%)`,
+        r.unrealizedPl >= 0 ? 'pos' : 'neg']);
+    }
+    $('dcabResult').innerHTML = rowsHtml(rows);
+    state.last.dcaBuys = {
+      inputs: { entries }, summary: `${L('averagePrice')}: ${disp(r.avgBuyPrice)}`, result: r,
+    };
+    showMsg('dcabMsg', '', true);
+  } catch { showMsg('dcabMsg', L('errInvalid')); }
+});
+wireSave('dcabSave', 'dcaBuys', 'dcabMsg');
+
+// ---------- export / import all ----------
+$('exportAllBtn').addEventListener('click', async () => {
+  const data = await db.exportAll();
+  const json = JSON.stringify(data, null, 2);
+  if (window.AndroidBridge?.saveTextFile) {
+    const ok = window.AndroidBridge.saveTextFile(
+      'calcul-crypto-backup.json', 'application/json', json);
+    showMsg('histMsg', L(ok ? 'exportOk' : 'importAllFail'), ok);
+    return;
+  }
+  const blob = new Blob([json], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = 'calcul-crypto-backup.json'; a.click();
+  URL.revokeObjectURL(url);
+  showMsg('histMsg', L('exportOk'), true);
+});
+$('importAllFile').addEventListener('change', async (event) => {
+  const file = event.target.files[0];
+  event.target.value = '';
+  if (!file) return;
+  try {
+    const data = validateExportData(JSON.parse(await file.text()));
+    await db.importAll(data);
+    await reloadLocal();
+    renderPlatform(); refreshPortfolio(); refreshHistory();
+    showMsg('histMsg', L('importAllOk'), true);
+  } catch { showMsg('histMsg', L('importAllFail')); }
+});
+
+// ---------- platform init (called from main init) ----------
+async function initPlatform() {
+  // Instant offline paint from cache, then live refresh.
+  const cm = api.peekMarkets(); if (cm) { P.markets = cm.data; P.marketsAt = cm.at; P.marketsStale = true; }
+  const cf = api.peekFx(); if (cf) { P.fx = cf.data; P.fxAt = cf.at; }
+  const cg = api.peekFearGreed(); if (cg) { P.fng = cg.data; P.fngAt = cg.at; }
+  await reloadLocal();
+  const auto = await db.getSetting('autoRefreshMin', 5);
+  $('mktAuto').value = String(auto);
+  addDcabRow(); addDcabRow();
+  renderPlatform();
+  setupAutoRefresh();
+  loadPlatformData();
+}
