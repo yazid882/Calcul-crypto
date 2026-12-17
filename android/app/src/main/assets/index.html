@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calcul-crypto — حاسبة العملات الرقمية</title>
-<meta name="description" content="Calcul-crypto: crypto converter, profit/loss, DCA, staking, position size, local portfolio and history. Arabic RTL + French.">
+<meta name="description" content="Calcul-crypto v2: live crypto market, portfolio, watchlist, price alerts, transactions, Fear & Greed, converter and calculators. Arabic RTL + French.">
 <meta name="theme-color" content="#0b3d2e">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
@@ -40,20 +40,147 @@
 <p id="dbBanner" class="banner" hidden></p>
 
 <nav class="tabs" role="tablist">
-  <button type="button" class="tab active" data-tab="converter" data-i18n="tabConverter"></button>
-  <button type="button" class="tab" data-tab="profit" data-i18n="tabProfit"></button>
+  <button type="button" class="tab active" data-tab="insights" data-i18n="tabInsights"></button>
+  <button type="button" class="tab" data-tab="market" data-i18n="tabMarket"></button>
+  <button type="button" class="tab" data-tab="portfolio" data-i18n="tabPortfolio"></button>
+  <button type="button" class="tab" data-tab="watchlist" data-i18n="tabWatchlist"></button>
+  <button type="button" class="tab" data-tab="alerts" data-i18n="tabAlerts"></button>
+  <button type="button" class="tab" data-tab="transactions" data-i18n="tabTransactions"></button>
+  <button type="button" class="tab" data-tab="converter" data-i18n="tabConverter"></button>
   <button type="button" class="tab" data-tab="average" data-i18n="tabAverage"></button>
+  <button type="button" class="tab" data-tab="profit" data-i18n="tabProfit"></button>
   <button type="button" class="tab" data-tab="dca" data-i18n="tabDca"></button>
   <button type="button" class="tab" data-tab="staking" data-i18n="tabStaking"></button>
   <button type="button" class="tab" data-tab="percent" data-i18n="tabPercent"></button>
   <button type="button" class="tab" data-tab="position" data-i18n="tabPosition"></button>
-  <button type="button" class="tab" data-tab="portfolio" data-i18n="tabPortfolio"></button>
   <button type="button" class="tab" data-tab="history" data-i18n="tabHistory"></button>
 </nav>
+<p id="alertBanner" class="banner alertBanner" hidden></p>
 
 <main>
+
+<!-- v2: Insights dashboard -->
+<section id="panel-insights" class="panel active">
+  <p class="hint" data-i18n="insightsIntro"></p>
+  <p class="hint" data-i18n="needsInternet"></p>
+  <div id="insightsCards" class="cards"></div>
+  <h2 data-i18n="allocationChart"></h2>
+  <div id="insightsAlloc"></div>
+  <h2 data-i18n="marketOverview"></h2>
+  <div id="insightsMarket"></div>
+  <h2 data-i18n="fearGreed"></h2>
+  <div id="fngBox"></div>
+  <div class="card"><h3 data-i18n="eduTitle"></h3><p data-i18n="eduBody"></p></div>
+</section>
+
+<!-- v2: Market -->
+<section id="panel-market" class="panel">
+  <h2 data-i18n="marketTitle"></h2>
+  <div class="grid">
+    <label><span data-i18n="search"></span><input id="mktSearch" type="search" data-i18n-ph="marketSearch"></label>
+    <label><span data-i18n="autoRefresh"></span>
+      <select id="mktAuto">
+        <option value="0" data-i18n="autoOff"></option>
+        <option value="1">1 min</option>
+        <option value="5" selected>5 min</option>
+        <option value="15">15 min</option>
+      </select>
+    </label>
+  </div>
+  <div class="actions"><button id="mktRefresh" type="button" class="primary" data-i18n="refresh"></button></div>
+  <p id="mktStatus" class="hint" role="status"></p>
+  <div id="mktList"></div>
+  <div id="coinDetail" hidden>
+    <div class="actions"><button id="coinBack" type="button" data-i18n="back"></button></div>
+    <div id="coinHead"></div>
+    <div class="actions" id="coinRanges">
+      <button type="button" data-days="1">24H</button>
+      <button type="button" data-days="7">7D</button>
+      <button type="button" data-days="30">30D</button>
+      <button type="button" data-days="90">90D</button>
+      <button type="button" data-days="365">1Y</button>
+      <button type="button" data-days="max">ALL</button>
+    </div>
+    <p id="chartReadout" class="hint"></p>
+    <canvas id="coinChart" width="900" height="360" style="width:100%;height:auto"></canvas>
+    <div id="coinStats"></div>
+    <div class="actions">
+      <button id="coinWatch" type="button"></button>
+      <button id="coinAlert" type="button" data-i18n="addAlertFor"></button>
+      <button id="coinAddPf" type="button" data-i18n="addToPortfolio"></button>
+    </div>
+  </div>
+</section>
+
+<!-- v2: Watchlist -->
+<section id="panel-watchlist" class="panel">
+  <p class="hint" data-i18n="watchlistIntro"></p>
+  <div id="watchList"></div>
+</section>
+
+<!-- v2: Alerts -->
+<section id="panel-alerts" class="panel">
+  <p class="hint" data-i18n="alertsIntro"></p>
+  <div class="grid">
+    <label><span data-i18n="alertCoin"></span><select id="alCoin"></select></label>
+    <label><span data-i18n="alertDirection"></span>
+      <select id="alDir">
+        <option value="above" data-i18n="alertAbove"></option>
+        <option value="below" data-i18n="alertBelow"></option>
+      </select>
+    </label>
+    <label><span data-i18n="alertTarget"></span><input id="alTarget" type="number" min="0" step="any"></label>
+  </div>
+  <div class="actions">
+    <button id="alAdd" type="button" class="primary" data-i18n="addAlert"></button>
+    <button id="alCancel" type="button" data-i18n="cancelEdit" hidden></button>
+    <button id="alNotify" type="button" data-i18n="enableNotifications"></button>
+  </div>
+  <p id="alMsg" class="msg" role="status"></p>
+  <div id="alertList"></div>
+</section>
+
+<!-- v2: Transactions -->
+<section id="panel-transactions" class="panel">
+  <p class="hint" data-i18n="txIntro"></p>
+  <div class="grid">
+    <label><span data-i18n="alertCoin"></span><select id="txCoin"></select></label>
+    <label><span data-i18n="txType"></span>
+      <select id="txType">
+        <option value="buy" data-i18n="txBuy"></option>
+        <option value="sell" data-i18n="txSell"></option>
+      </select>
+    </label>
+    <label><span data-i18n="quantityCoins"></span><input id="txQty" type="number" min="0" step="any"></label>
+    <label><span data-i18n="price"></span> (USD)<input id="txPrice" type="number" min="0" step="any"></label>
+    <label><span data-i18n="txFee"></span><input id="txFee" type="number" min="0" step="any" value="0"></label>
+    <label><span data-i18n="txDate"></span><input id="txDate" type="datetime-local"></label>
+    <label><span data-i18n="txNote"></span><input id="txNote" type="text" maxlength="120"></label>
+  </div>
+  <div class="actions">
+    <button id="txAdd" type="button" class="primary" data-i18n="addTx"></button>
+    <button id="txCancel" type="button" data-i18n="cancelEdit" hidden></button>
+  </div>
+  <p id="txMsg" class="msg" role="status"></p>
+  <div id="txSummary" class="result"></div>
+  <div id="txList"></div>
+</section>
 <!-- 1. Converter -->
-<section id="panel-converter" class="panel active">
+<section id="panel-converter" class="panel">
+  <h2 data-i18n="conv2Title"></h2>
+  <div class="grid">
+    <label><span data-i18n="amount"></span><input id="cv2Amount" type="number" min="0" step="any" value="1"></label>
+    <label><span data-i18n="convFrom"></span><select id="cv2From"></select></label>
+    <label><span data-i18n="convTo"></span><select id="cv2To"></select></label>
+  </div>
+  <div class="actions">
+    <button id="cv2Swap" type="button" data-i18n="swap"></button>
+    <button id="cv2Calc" type="button" class="primary" data-i18n="calculate"></button>
+  </div>
+  <p id="cv2Msg" class="msg" role="status"></p>
+  <div id="cv2Result" class="result"></div>
+  <h2 data-i18n="convManualTitle"></h2>
+
   <div class="grid">
     <label><span data-i18n="coin"></span>
       <select id="convCoin">
@@ -97,6 +224,23 @@
 
 <!-- 3. Average buy -->
 <section id="panel-average" class="panel">
+  <h2 data-i18n="dcaBuysTitle"></h2>
+  <p class="hint" data-i18n="dcaBuysIntro"></p>
+  <div class="grid">
+    <label><span data-i18n="dcaCoin"></span><select id="dcabCoin"></select></label>
+    <label><span data-i18n="currentPrice"></span> (USD)<input id="dcabCurrent" type="number" min="0" step="any"></label>
+  </div>
+  <div class="actions"><button id="dcabLive" type="button" data-i18n="useLivePrice"></button></div>
+  <div id="dcabRows"></div>
+  <div class="actions">
+    <button id="dcabAdd" type="button" data-i18n="addRow"></button>
+    <button id="dcabCalc" type="button" class="primary" data-i18n="calculate"></button>
+    <button id="dcabSave" type="button" data-i18n="saveToHistory"></button>
+  </div>
+  <p id="dcabMsg" class="msg" role="status"></p>
+  <div id="dcabResult" class="result"></div>
+  <hr>
+
   <p class="hint" data-i18n="avgIntro"></p>
   <div id="avgRows"></div>
   <div class="grid">
@@ -195,6 +339,24 @@
 <!-- 8. Portfolio -->
 <section id="panel-portfolio" class="panel">
   <p class="hint" data-i18n="portfolioIntro"></p>
+  <div id="pfSummary" class="cards"></div>
+  <h2 data-i18n="allocationChart"></h2>
+  <div id="pfAlloc"></div>
+  <h2 data-i18n="holdingsFromTx"></h2>
+  <div id="pfTxHoldings"></div>
+  <h2 data-i18n="quickAdd"></h2>
+  <div class="grid">
+    <label><span data-i18n="alertCoin"></span><select id="qaCoin"></select></label>
+    <label><span data-i18n="quantityCoins"></span><input id="qaQty" type="number" min="0" step="any"></label>
+    <label><span data-i18n="buyPrice"></span> (USD)<input id="qaPrice" type="number" min="0" step="any"></label>
+    <label><span data-i18n="buyDate"></span><input id="qaDate" type="date"></label>
+  </div>
+  <div class="actions"><button id="qaAdd" type="button" class="primary" data-i18n="addToPortfolio"></button></div>
+  <p id="qaMsg" class="msg" role="status"></p>
+  <hr>
+  <h2 data-i18n="legacyHoldings"></h2>
+  <p class="hint" data-i18n="legacyNote"></p>
+
   <div class="grid">
     <label><span data-i18n="symbol"></span><input id="pfSymbol" type="text" maxlength="12" placeholder="BTC"></label>
     <label><span data-i18n="quantityCoins"></span><input id="pfQty" type="number" min="0" step="any"></label>
@@ -223,6 +385,14 @@
 <!-- 9. History -->
 <section id="panel-history" class="panel">
   <p class="hint" data-i18n="historyIntro"></p>
+  <div class="actions">
+    <button id="exportAllBtn" type="button" class="primary" data-i18n="exportAll"></button>
+    <label class="fileBtn"><span data-i18n="importAll"></span>
+      <input id="importAllFile" type="file" accept="application/json,.json" hidden>
+    </label>
+  </div>
+  <p class="hint" data-i18n="dataNote"></p>
+
   <div class="actions">
     <button id="histExport" type="button" data-i18n="exportJson"></button>
     <label class="fileBtn"><span data-i18n="importJson"></span>
