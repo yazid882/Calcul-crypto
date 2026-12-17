@@ -45,3 +45,31 @@ main{padding:1rem clamp(1rem,4vw,2.5rem) 2rem}
 .avgRow{display:grid;grid-template-columns:1fr 1fr auto;gap:.8rem;align-items:end;margin-bottom:.8rem}
 footer{padding:1.2rem clamp(1rem,4vw,2.5rem);color:var(--muted);font-size:.9rem;border-top:1px solid var(--border)}
 @media (max-width:560px){.avgRow{grid-template-columns:1fr}}
+/* v2 platform */
+.tabs{flex-wrap:nowrap;overflow-x:auto;padding-bottom:.6rem;scrollbar-width:thin}
+.tab{white-space:nowrap;flex:0 0 auto}
+h2{font-size:1.1rem;margin:1.1rem 0 .6rem}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:.8rem;margin:.8rem 0}
+.statCard{border:1px solid var(--border);border-radius:.9rem;padding:.9rem;background:var(--bg)}
+.statCard .k{color:var(--muted);font-size:.85rem}
+.statCard .v{font-size:1.25rem;font-weight:700;font-variant-numeric:tabular-nums}
+.coinRow{display:flex;align-items:center;gap:.8rem;width:100%;text-align:start;padding:.7rem .4rem;border:0;border-bottom:1px solid var(--border);border-radius:0;background:transparent}
+.coinRow:hover{border-color:var(--border);background:var(--bg)}
+.coinRow img,.coinAvatar{width:36px;height:36px;border-radius:50%;flex:0 0 auto}
+.coinAvatar{display:flex;align-items:center;justify-content:center;background:var(--accent);color:var(--accent-text);font-weight:700}
+.coinMain{flex:1;min-width:0}
+.coinMain b{display:block}
+.coinMain span{color:var(--muted);font-size:.85rem}
+.coinNums{text-align:end;font-variant-numeric:tabular-nums}
+.coinNums b{display:block}
+.coinNums span{font-size:.85rem}
+.allocBar{display:flex;height:18px;border-radius:9px;overflow:hidden;border:1px solid var(--border);margin:.5rem 0}
+.allocBar div{min-width:2px}
+.allocLegend{display:flex;flex-wrap:wrap;gap:.8rem;font-size:.9rem}
+.allocLegend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-inline-end:.3rem}
+.gauge{height:16px;border-radius:8px;background:linear-gradient(to right,#b3261e,#e67e22,#e3bc3f,#7cb342,#0b6e4f);position:relative;margin:1.4rem 0 .4rem}
+.gauge .needle{position:absolute;top:-6px;width:4px;height:28px;background:var(--text);border-radius:2px;transform:translateX(-2px)}
+.fngValue{font-size:2.2rem;font-weight:800}
+.alertBanner{border-color:var(--accent);font-weight:600}
+canvas#coinChart{border:1px solid var(--border);border-radius:.8rem;background:var(--bg);touch-action:pan-y}
+.spark{display:block;margin-top:.4rem}
